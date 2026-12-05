@@ -1,0 +1,53 @@
+import { defineConfig, type Plugin } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import { createHash } from 'node:crypto';
+
+function offlineShell(): Plugin {
+  return {
+    name: 'pdl-offline-shell',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const paths = [
+        ...new Set([
+          './',
+          './index.html',
+          './manifest.webmanifest',
+          './icon.svg',
+          './icons/icon-192.png',
+          './icons/icon-512.png',
+          ...Object.keys(bundle)
+            .filter((x) => !x.endsWith('.map'))
+            .map((x) => './' + x),
+        ]),
+      ];
+      const version = createHash('sha256').update(JSON.stringify(paths)).digest('hex').slice(0, 12);
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        source: `
+const CACHE='pdl-shell-${version}';
+const ASSETS=${JSON.stringify(paths)};
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
+self.addEventListener('message',event=>{if(event.data==='ACTIVATE')self.skipWaiting()});
+self.addEventListener('activate',event=>event.waitUntil((async()=>{await self.clients.claim();const keys=(await caches.keys()).filter(k=>k.startsWith('pdl-shell-'));for(const key of keys.slice(0,-2))await caches.delete(key)})()));
+self.addEventListener('fetch',event=>{const request=event.request;if(request.method!=='GET'||new URL(request.url).origin!==self.location.origin)return;event.respondWith((async()=>{if(request.mode==='navigate'){try{return await fetch(request)}catch{return await caches.match(new URL('./index.html',self.location).href,{ignoreVary:true})||Response.error()}}return await caches.match(request,{ignoreVary:true})||fetch(request)})())});
+`,
+      });
+    },
+  };
+}
+export default defineConfig({
+  optimizeDeps: {
+    include: [
+      'hash-wasm',
+      'fuse.js',
+      'pdfjs-dist',
+      'read-excel-file/browser',
+      'write-excel-file/browser',
+    ],
+  },
+  base: process.env.BASE_PATH || './',
+  plugins: [vue(), offlineShell()],
+  worker: { format: 'es' },
+  build: { chunkSizeWarningLimit: 1700 },
+});

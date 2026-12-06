@@ -21,6 +21,9 @@ test('预配置项目可显示且允许本机覆盖，并拒绝无效 Web 配置
   await page.reload();
   await expect(page.getByText('未登录', { exact: true })).toBeVisible();
   await expect(page.getByText('Firebase 多端同步')).toBeVisible();
+  await page.getByText('Firebase Web 项目配置').click();
+  await page.getByRole('button', { name: '使用预设项目' }).click();
+  await expect(page.getByLabel('projectId')).toHaveValue('personaldigitallibrary-71d3f');
   await page.screenshot({ path: 'test-results/firebase-settings.png', fullPage: true });
   expect(errors).toEqual([]);
 });

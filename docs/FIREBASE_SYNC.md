@@ -4,7 +4,7 @@ Firebase 连接是可选的；不登录时应用继续只使用本地 IndexedDB�
 
 ## 准备项目
 
-1. 打开 [Firebase 控制台](https://console.firebase.google.com/)中的 `personaldigitallibrary-71d3f` 项目。应用源码已包含该 Web 应用的公开项目标识，无需在每台设备重新输入配置。若要改用其他项目，可在设置页覆盖 `apiKey`、`authDomain`、`projectId`、`appId`；不要复制服务账号私钥。
+1. 打开 [Firebase 控制台](https://console.firebase.google.com/)中的 `personaldigitallibrary-71d3f` 项目。应用源码已包含该 Web 应用的公开项目标识，无需在每台设备重新输入配置。若要改用其他项目，可在设置页覆盖 `apiKey`、`authDomain`、`projectId`、`appId`；“使用预设项目”可恢复本项目配置。不要复制服务账号私钥。
 2. 在 Authentication → Sign-in method 中启用 **Email/Password**。
 3. 创建 Cloud Firestore 数据库。正式使用前，将仓库根目录 [`firestore.rules`](../firestore.rules) 的内容发布到 Firestore Rules。该规则仅允许已登录用户访问自己的 `users/{uid}` 数据，默认拒绝其他路径。建议使用独立项目；如果项目已有其他应用，先合并规则，避免覆盖其访问规则。
 4. 如使用 Firebase CLI，可在已登录 CLI 后运行 `npx firebase-tools deploy --only firestore:rules --project <你的项目 ID>`；也可在控制台手动粘贴规则并发布。本仓库的 `firebase.json` 仅部署规则，不改变 GitHub Pages 托管。

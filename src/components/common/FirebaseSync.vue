@@ -4,6 +4,7 @@ import { useUI } from '../../stores/ui';
 import { useSync } from '../../stores/sync';
 import { date } from '../../utils/core';
 import type { FirebaseConfig } from '../../services/firebase-client';
+import { defaultFirebaseConfig } from '../../services/firebase-default';
 import type { SyncResolution } from '../../services/sync-core';
 import Icon from './Icon.vue';
 
@@ -42,6 +43,16 @@ async function saveConfig() {
   try {
     await sync.configure(form);
     ui.notify('Firebase 配置已保存在此浏览器');
+  } finally {
+    busy.value = false;
+  }
+}
+async function useDefaultConfig() {
+  busy.value = true;
+  try {
+    await sync.configure(defaultFirebaseConfig);
+    Object.assign(form, defaultFirebaseConfig);
+    ui.notify('已恢复预设 Firebase 项目');
   } finally {
     busy.value = false;
   }
@@ -127,6 +138,13 @@ async function resolve() {
           @click="ui.run(saveConfig)"
         >
           保存并连接项目
+        </button>
+        <button
+          class="button"
+          :disabled="busy || sync.status === 'syncing'"
+          @click="ui.run(useDefaultConfig)"
+        >
+          使用预设项目
         </button>
       </div>
       <p class="muted small">

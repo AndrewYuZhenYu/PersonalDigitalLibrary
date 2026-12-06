@@ -10,6 +10,7 @@ import {
   type SyncTable,
 } from '../services/sync-core';
 import type { FirebaseClient, FirebaseConfig } from '../services/firebase-client';
+import { syncCovers, type CoverSyncProgress } from '../services/cover-sync';
 import { defaultFirebaseConfig } from '../services/firebase-default';
 import { errorMessage } from '../utils/core';
 
@@ -29,39 +30,6 @@ function savedConfig(): FirebaseConfig | null {
 function title(record: Record<string, unknown> | null, id: string) {
   return String(record?.title || record?.name || record?.filename || id);
 }
-async function thumbnailDataUrl(blob: Blob): Promise<string> {
-  let source = blob;
-  try {
-    const bitmap = await createImageBitmap(blob);
-    const ratio = Math.min(1, 600 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('无法处理封面');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    source = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(
-        (result) => (result ? resolve(result) : reject(new Error('封面压缩失败'))),
-        'image/jpeg',
-        0.75,
-      ),
-    );
-  } catch {
-    if (blob.size > 500_000 || !['image/jpeg', 'image/png', 'image/webp'].includes(blob.type))
-      throw new Error('封面无法转换为云端缩略图，请重新上传 JPG/PNG/WebP 封面');
-  }
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(source);
-  });
-}
-
 export const useSync = defineStore('sync', () => {
   const config = ref<FirebaseConfig | null>(savedConfig());
   const email = ref('');
@@ -80,6 +48,7 @@ export const useSync = defineStore('sync', () => {
   const conflicts = ref<SyncConflict[]>([]);
   const lastSync = ref(0);
   const progress = ref('');
+  const progressCounts = ref<{ done: number; total: number } | null>(null);
   const client = shallowRef<FirebaseClient | null>(null);
   let unsubscribeAuth: (() => void) | undefined;
   let unsubscribeSignal: (() => void) | undefined;
@@ -203,6 +172,7 @@ export const useSync = defineStore('sync', () => {
     await client.value?.logout();
     status.value = 'signed-out';
     progress.value = '';
+    progressCounts.value = null;
   }
   async function sync(resolutions: Record<string, SyncResolution> = {}) {
     if (!client.value || !uid.value || busy || status.value === 'account-mismatch') return;
@@ -218,6 +188,7 @@ export const useSync = defineStore('sync', () => {
     status.value = 'syncing';
     message.value = '';
     progress.value = '读取两端变更…';
+    progressCounts.value = null;
     try {
       if (!(await accountIsBound(currentScope))) return;
       const point = await checkpoint(currentScope);
@@ -243,6 +214,7 @@ export const useSync = defineStore('sync', () => {
       if (plan.pulls.length && !point.cursorMs && local.data.books.length)
         await snapshot('首次 Firebase 合并前快照');
       progress.value = `接收 ${plan.pulls.length} 条云端记录…`;
+      progressCounts.value = { done: 0, total: plan.pulls.length };
       const original = new Map<string, unknown>();
       for (const action of [...plan.pulls, ...plan.pushes])
         original.set(
@@ -272,62 +244,49 @@ export const useSync = defineStore('sync', () => {
           await db.settings.put({ key: checkpointKey(currentScope), value: next });
         },
       );
+      progressCounts.value = { done: plan.pulls.length, total: plan.pulls.length };
       if (scope() !== currentScope) throw new Error('登录账号已变化，请重新同步');
       let uploaded = 0;
       progress.value = `上传 0 / ${plan.pushes.length} 条记录…`;
+      progressCounts.value = { done: 0, total: plan.pushes.length };
       await currentClient.push(currentUid, plan.pushes, async (done, total) => {
         for (const action of plan.pushes.slice(uploaded, done))
           next.hashes[action.key] = action.hash;
         uploaded = done;
         await saveCheckpoint(currentScope, next);
         progress.value = `上传 ${done} / ${total} 条记录…`;
+        progressCounts.value = { done, total };
       });
-      progress.value = '同步封面缩略图…';
-      const coversUploaded = await syncCovers(currentClient, currentUid, currentScope);
-      if (coversUploaded) await currentClient.announce(currentUid);
+      const covers = await syncCovers(
+        currentClient,
+        currentUid,
+        currentScope,
+        () => scope() === currentScope,
+        (state: CoverSyncProgress) => {
+          progress.value = `${state.checking ? '检查云端封面' : '同步封面缩略图'} ${state.done} / ${state.total} 张（上传 ${state.uploaded}，接收 ${state.downloaded}）`;
+          progressCounts.value = { done: state.done, total: state.total };
+        },
+      );
+      if (covers.uploaded) await currentClient.announce(currentUid);
       conflicts.value = [];
       lastSync.value = Date.now();
       await db.settings.put({ key: `firebaseLastSync:${currentScope}`, value: lastSync.value });
       status.value = 'idle';
       progress.value = '';
-      message.value = `已同步：接收 ${plan.pulls.length} 条，上传 ${plan.pushes.length} 条`;
+      progressCounts.value = null;
+      message.value = `已同步：接收 ${plan.pulls.length} 条，上传 ${plan.pushes.length} 条；封面上传 ${covers.uploaded} 张、接收 ${covers.downloaded} 张${covers.missing ? `，缺失 ${covers.missing} 张` : ''}`;
     } catch (error) {
       status.value = 'error';
       message.value = errorMessage(error);
       progress.value = '';
+      progressCounts.value = null;
     } finally {
       busy = false;
-    }
-  }
-  async function syncCovers(currentClient: FirebaseClient, currentUid: string, account: string) {
-    const key = `firebaseCovers:${account}`;
-    const done = new Set(((await db.settings.get(key))?.value as string[]) || []);
-    const ids = new Set(
-      (await db.books.toArray()).map((book) => book.coverId).filter((id): id is string => !!id),
-    );
-    let uploaded = 0;
-    for (const id of ids) {
-      if (scope() !== account) throw new Error('登录账号已变化，请重新同步');
-      const local = await db.covers.get(id);
-      if (local && done.has(id)) continue;
-      const remote = await currentClient.readCover(currentUid, id);
-      if (remote && !local) {
-        if (
-          !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(remote) ||
-          remote.length > 750_000
-        )
-          throw new Error(`云端封面格式无效：${id}`);
-        const blob = await (await fetch(remote)).blob();
-        await db.covers.put({ id, blob });
-      } else if (!remote && local) {
-        const dataUrl = await thumbnailDataUrl(local.blob);
-        await currentClient.writeCover(currentUid, id, dataUrl);
-        uploaded++;
+      if (status.value !== 'syncing') {
+        progress.value = '';
+        progressCounts.value = null;
       }
-      if (remote || local) done.add(id);
     }
-    await db.settings.put({ key, value: [...done] });
-    return uploaded;
   }
   function conflictTitle(conflict: SyncConflict) {
     return title(conflict.local || conflict.remote, conflict.id);
@@ -341,6 +300,7 @@ export const useSync = defineStore('sync', () => {
     conflicts,
     lastSync,
     progress,
+    progressCounts,
     start,
     configure,
     login,

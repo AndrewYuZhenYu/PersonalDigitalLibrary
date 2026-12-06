@@ -12,7 +12,7 @@ import {
 import {
   collection,
   doc,
-  getDocFromServer,
+  documentId,
   getDocsFromServer,
   limit,
   onSnapshot,
@@ -205,12 +205,14 @@ export class FirebaseClient {
     }
     if (actions.length) await setDoc(this.signalRef(uid), { serverUpdatedAt: serverTimestamp() });
   }
-  async readCover(uid: string, id: string): Promise<string | null> {
-    const snapshot = await getDocFromServer(doc(this.firestore, 'users', uid, 'covers', id));
-    return snapshot.exists() ? String(snapshot.data().dataUrl || '') : null;
+  async readCovers(uid: string, ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map();
+    const covers = collection(this.firestore, 'users', uid, 'covers');
+    const result = await getDocsFromServer(query(covers, where(documentId(), 'in', ids)));
+    return new Map(result.docs.map((item) => [item.id, String(item.data().dataUrl || '')]));
   }
   async writeCover(uid: string, id: string, dataUrl: string) {
-    if (dataUrl.length > 750_000) throw new Error('封面缩略图超过云端大小限制');
+    if (dataUrl.length >= 750_000) throw new Error('封面缩略图超过云端大小限制');
     await setDoc(doc(this.firestore, 'users', uid, 'covers', id), {
       dataUrl,
       schemaVersion: 1,

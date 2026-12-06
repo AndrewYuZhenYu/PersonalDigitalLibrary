@@ -2234,6 +2234,16 @@ mark {
 .sync-panel {
   grid-column: 1 / -1;
 }
+.sync-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sync-progress .progress-track {
+  margin: 10px 0 0;
+  background: #cfded8;
+}
 .sync-panel details {
   margin-top: 18px;
 }

@@ -183,7 +183,28 @@ async function resolve() {
             sync.lastSync ? date(sync.lastSync) : '尚未同步'
           }}。在线时每两分钟检查一次，其他设备提交后也会尝试同步。
         </p>
-        <div v-if="sync.progress" class="callout">{{ sync.progress }}</div>
+        <div v-if="sync.progress" class="callout sync-progress" role="status" aria-live="polite">
+          <div class="sync-progress-label">
+            <strong>{{ sync.progress }}</strong>
+            <span v-if="sync.progressCounts?.total"
+              >{{ Math.round((100 * sync.progressCounts.done) / sync.progressCounts.total) }}%</span
+            >
+          </div>
+          <div
+            v-if="sync.progressCounts?.total"
+            class="progress-track"
+            role="progressbar"
+            :aria-label="sync.progress"
+            :aria-valuenow="sync.progressCounts.done"
+            :aria-valuemin="0"
+            :aria-valuemax="sync.progressCounts.total"
+          >
+            <div
+              :style="{ width: `${(100 * sync.progressCounts.done) / sync.progressCounts.total}%` }"
+            />
+          </div>
+          <small v-else>正在处理，请保持页面打开</small>
+        </div>
         <div
           v-if="sync.message"
           class="callout"

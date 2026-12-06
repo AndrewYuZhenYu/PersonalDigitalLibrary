@@ -208,7 +208,10 @@ onBeforeUnmount(() => {
           ><kbd>Ctrl K</kbd>
         </div>
         <div class="top-actions">
-          <RouterLink class="local-status" to="/settings" :title="sync.message || '同步设置'"
+          <RouterLink
+            class="local-status"
+            to="/settings"
+            :title="sync.progress || sync.message || '同步设置'"
             ><i />{{
               sync.uid
                 ? sync.status === 'idle'
@@ -216,7 +219,9 @@ onBeforeUnmount(() => {
                     ? '云端已同步'
                     : '云端已连接'
                   : sync.status === 'syncing'
-                    ? '同步中…'
+                    ? sync.progressCounts?.total
+                      ? `同步 ${sync.progressCounts.done}/${sync.progressCounts.total}`
+                      : '同步中…'
                     : '同步需处理'
                 : '本地书库'
             }}</RouterLink

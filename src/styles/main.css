@@ -1222,6 +1222,11 @@ svg {
   border-color: #ecd1d1;
   color: #a34e4e;
 }
+.callout.warning {
+  background: #fff7e7;
+  border-color: #ead5a8;
+  color: #805b23;
+}
 .check-grid {
   display: flex;
   flex-wrap: wrap;
@@ -2244,6 +2249,15 @@ mark {
   margin: 10px 0 0;
   background: #cfded8;
 }
+.cover-recovery {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+.cover-recovery p {
+  margin: 0;
+}
 .sync-panel details {
   margin-top: 18px;
 }
@@ -2388,6 +2402,11 @@ mark {
 }
 [data-theme='dark'] .callout.danger {
   background: #402e32;
+}
+[data-theme='dark'] .callout.warning {
+  background: #40382b;
+  border-color: #755d35;
+  color: #e6c891;
 }
 [data-theme='dark'] .button.primary {
   background: #35645b;

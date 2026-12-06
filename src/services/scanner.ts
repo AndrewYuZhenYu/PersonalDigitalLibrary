@@ -160,11 +160,14 @@ export class Scanner {
       startedAt: Date.now(),
     };
     onUpdate();
-    const [storedFiles, books, caches] = await Promise.all([
+    const [storedFiles, books, caches, coverKeys] = await Promise.all([
       db.files.toArray(),
       db.books.toArray(),
       db.scanCache.toArray(),
+      db.covers.toCollection().primaryKeys(),
     ]);
+    const localCovers = new Set(coverKeys);
+    const bookMap = new Map(books.map((book) => [book.id, book]));
     const hashes = new Map(storedFiles.map((x) => [x.sha256, x]));
     const filenames = new Map<string, string[]>();
     for (const f of storedFiles)
@@ -225,7 +228,9 @@ export class Scanner {
           const existing = hashes.get(draft.sha256);
           draft.existingFileId = existing?.id || seen.get(draft.sha256);
           if (draft.existingFileId) this.progress.duplicates++;
-          if (options.metadata && !draft.existingFileId) {
+          const existingCoverId = existing && bookMap.get(existing.bookId)?.coverId;
+          const missingExistingCover = !!existingCoverId && !localCovers.has(existingCoverId);
+          if (options.metadata && (!draft.existingFileId || missingExistingCover)) {
             try {
               draft.metadata = await extractMetadata(input.file);
             } catch (e) {
@@ -293,6 +298,11 @@ export class Scanner {
         for (const d of selected) {
           let f = hashMap.get(d.sha256);
           if (f?.deletedAt) throw new Error(`「${f.filename}」已在回收站，请先恢复再导入相同文件`);
+          if (f && d.metadata.cover) {
+            const linkedBook = await db.books.get(f.bookId);
+            if (linkedBook?.coverId && !(await db.covers.get(linkedBook.coverId)))
+              await db.covers.put({ id: linkedBook.coverId, blob: d.metadata.cover });
+          }
           if (!f) {
             let categoryId: string | undefined;
             if (options.foldersAsCategories) {

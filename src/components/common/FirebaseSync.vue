@@ -6,6 +6,11 @@ import { date } from '../../utils/core';
 import type { FirebaseConfig } from '../../services/firebase-client';
 import { defaultFirebaseConfig } from '../../services/firebase-default';
 import type { SyncResolution } from '../../services/sync-core';
+import {
+  inspectMissingCovers,
+  restoreMissingCovers,
+  type CoverRecoveryPlan,
+} from '../../services/cover-recovery';
 import Icon from './Icon.vue';
 
 const ui = useUI();
@@ -21,10 +26,12 @@ const password = ref('');
 const choices = reactive<Record<string, 'local' | 'remote' | ''>>({});
 const expanded = reactive<Record<string, boolean>>({});
 const busy = ref(false);
+const recovery = ref<CoverRecoveryPlan | null>(null);
 const labels: Record<string, string> = {
   unconfigured: '未配置',
   'signed-out': '未登录',
   idle: '已连接',
+  incomplete: '封面待恢复',
   syncing: '同步中',
   offline: '离线等待',
   conflict: '需要处理冲突',
@@ -95,6 +102,26 @@ async function resolve() {
     };
   await sync.sync(resolutions);
   if (sync.status === 'idle') for (const key of Object.keys(choices)) delete choices[key];
+}
+async function inspectCovers() {
+  busy.value = true;
+  try {
+    recovery.value = await inspectMissingCovers();
+  } finally {
+    busy.value = false;
+  }
+}
+async function recoverCovers() {
+  if (!recovery.value?.candidates.length) return;
+  busy.value = true;
+  try {
+    const count = await restoreMissingCovers(recovery.value);
+    recovery.value = null;
+    ui.notify(`已从本地历史找回 ${count} 张封面，正在重新同步`);
+    await sync.sync();
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 <template>
@@ -179,7 +206,7 @@ async function resolve() {
           当前账号：<strong>{{ sync.email }}</strong>
         </p>
         <p class="muted small">
-          最近成功同步：{{
+          最近完成馆藏同步：{{
             sync.lastSync ? date(sync.lastSync) : '尚未同步'
           }}。在线时每两分钟检查一次，其他设备提交后也会尝试同步。
         </p>
@@ -208,9 +235,43 @@ async function resolve() {
         <div
           v-if="sync.message"
           class="callout"
-          :class="{ danger: ['error', 'conflict', 'account-mismatch'].includes(sync.status) }"
+          :class="{
+            danger: ['error', 'conflict', 'account-mismatch'].includes(sync.status),
+            warning: sync.status === 'incomplete',
+          }"
         >
           {{ sync.message }}
+        </div>
+        <div v-if="sync.status === 'incomplete'" class="cover-recovery">
+          <button class="button" :disabled="busy" @click="ui.run(inspectCovers)">
+            {{ busy ? '检查中…' : '检查本地可找回的封面' }}
+          </button>
+          <template v-if="recovery">
+            <p class="muted small">
+              本机缺少 {{ recovery.missing }} 张封面；从数据库快照或书籍变更记录中可找回
+              <strong>{{ recovery.candidates.length }}</strong> 张。恢复只补入图片，不覆盖书籍资料。
+            </p>
+            <p v-if="recovery.candidates.length" class="muted small">
+              例如：{{
+                recovery.candidates
+                  .slice(0, 5)
+                  .map((item) => item.title)
+                  .join('、')
+              }}
+            </p>
+            <button
+              v-if="recovery.candidates.length"
+              class="button primary"
+              :disabled="busy"
+              @click="ui.run(recoverCovers)"
+            >
+              找回 {{ recovery.candidates.length }} 张并重新同步
+            </button>
+            <p v-if="recovery.missing > recovery.candidates.length" class="muted small">
+              其余封面在本地历史中没有找到。如还保留原 EPUB/PDF
+              文件，可重新扫描提取；也可为书籍重新选择封面图片。
+            </p>
+          </template>
         </div>
         <div class="button-row">
           <button

@@ -56,6 +56,7 @@ vi.mock('../../src/services/metadata', () => ({
   extractMetadata: async (file: File) => ({
     title: file.name.replace(/\.[^.]+$/, ''),
     source: 'filename',
+    cover: file.name === '补封面.epub' ? new Blob(['image'], { type: 'image/jpeg' }) : undefined,
   }),
 }));
 import { Scanner, type ScanOptions } from '../../src/services/scanner';
@@ -118,6 +119,20 @@ describe('馆藏、版本、文件、位置模型', () => {
       force: true,
     });
     expect(forced.drafts[0].cached).toBe(false);
+  });
+  it('重新扫描相同电子书时可重新提取已丢失的封面', async () => {
+    const input = [{ name: '补封面.epub', content: 'same-book' }];
+    const withMetadata = { ...options(), metadata: true };
+    await (await scanFiles(input, withMetadata)).commit(withMetadata);
+    const book = (await db.books.toArray())[0];
+    expect(book.coverId).toBeTruthy();
+    await db.covers.delete(book.coverId!);
+    const scan = await scanFiles(input, withMetadata);
+    expect(scan.drafts[0].existingFileId).toBeTruthy();
+    expect(scan.drafts[0].metadata.cover).toBeTruthy();
+    await scan.commit(withMetadata);
+    expect((await db.covers.get(book.coverId!))?.blob.size).toBe(5);
+    expect(await db.files.count()).toBe(1);
   });
   it('不同设备的相同文件保留两份位置，以真实指纹比较设备', async () => {
     await addDevice('A');

@@ -38,6 +38,7 @@ export const useSync = defineStore('sync', () => {
     | 'unconfigured'
     | 'signed-out'
     | 'idle'
+    | 'incomplete'
     | 'syncing'
     | 'offline'
     | 'conflict'
@@ -96,11 +97,18 @@ export const useSync = defineStore('sync', () => {
     message.value = '';
     await sync();
   }
-  function schedule() {
-    if (!uid.value || status.value === 'account-mismatch' || status.value === 'conflict') return;
+  function schedule(includeIncomplete = false) {
+    if (
+      !uid.value ||
+      status.value === 'account-mismatch' ||
+      status.value === 'conflict' ||
+      (status.value === 'incomplete' && !includeIncomplete)
+    )
+      return;
     clearTimeout(debounce);
     debounce = window.setTimeout(() => void sync(), 1800);
   }
+  const scheduleOrdinary = () => schedule();
   function start(): Promise<void> {
     if (!config.value || client.value) return Promise.resolve();
     if (starting) return starting;
@@ -129,14 +137,14 @@ export const useSync = defineStore('sync', () => {
               if (uid.value === user.uid) lastSync.value = Number(row?.value) || 0;
             })
             .catch(() => {});
-          unsubscribeSignal = instance.listen(user.uid, schedule);
+          unsubscribeSignal = instance.listen(user.uid, () => schedule(true));
           schedule();
         }
       });
-      if (!interval) interval = window.setInterval(schedule, 120_000);
+      if (!interval) interval = window.setInterval(scheduleOrdinary, 120_000);
       if (!listenersAttached) {
-        window.addEventListener('online', schedule);
-        window.addEventListener('focus', schedule);
+        window.addEventListener('online', scheduleOrdinary);
+        window.addEventListener('focus', scheduleOrdinary);
         listenersAttached = true;
       }
     } catch (error) {
@@ -271,10 +279,12 @@ export const useSync = defineStore('sync', () => {
       conflicts.value = [];
       lastSync.value = Date.now();
       await db.settings.put({ key: `firebaseLastSync:${currentScope}`, value: lastSync.value });
-      status.value = 'idle';
+      status.value = covers.missing ? 'incomplete' : 'idle';
       progress.value = '';
       progressCounts.value = null;
-      message.value = `已同步：接收 ${plan.pulls.length} 条，上传 ${plan.pushes.length} 条；封面上传 ${covers.uploaded} 张、接收 ${covers.downloaded} 张${covers.missing ? `，缺失 ${covers.missing} 张` : ''}`;
+      message.value = covers.missing
+        ? `书籍等记录已同步，但 ${covers.missing} 张封面在本机和云端都没有图片。请先检查下方的本地封面恢复，不要清除浏览器数据。`
+        : `已同步：接收 ${plan.pulls.length} 条，上传 ${plan.pushes.length} 条；封面上传 ${covers.uploaded} 张、接收 ${covers.downloaded} 张`;
     } catch (error) {
       status.value = 'error';
       message.value = errorMessage(error);

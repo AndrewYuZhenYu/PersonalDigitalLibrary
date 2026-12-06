@@ -37,6 +37,7 @@ GitHub Pages 的公开网页源码包含 Firebase Web SDK 和公开 Web 项目�
 - **permission-denied**：确认已发布本仓库的 Firestore Rules，登录账号与数据路径中的 UID 一致。
 - **离线**：本地编辑仍可继续，恢复网络后点击“立即同步”。
 - **记录过大**：单条元数据最多约 700 KB；精简异常长的简介或备注后重试。Firestore 官方单文档上限为 1 MiB。
+- **提示“封面待恢复”**：说明书籍记录已同步，但其中一些封面 ID 在本机和云端都没有图片。先在原浏览器点击“检查本地可找回的封面”，可从数据库快照或书籍变更记录中按同一本书找回旧图片；此操作只补图片，不覆盖书籍资料。找不到时，可用原 EPUB/PDF 文件重新扫描并开启“提取元数据与封面”，已有书籍的缺失封面会被补齐。恢复后点击“立即同步”。不要先清空浏览器数据。
 - **合并完整性失败**：通常是相同 SHA-256 被两台设备分别登记为不同文件 ID，或云端记录引用不一致；同步不会写入半份书库，可先导出备份并整理冲突。
 
 参考：[Firebase Authentication 邮箱登录](https://firebase.google.com/docs/auth/web/password-auth)、[Firestore 事务](https://firebase.google.com/docs/firestore/manage-data/transactions)、[安全规则](https://firebase.google.com/docs/firestore/security/rules-conditions)、[Firestore 用量](https://firebase.google.com/docs/firestore/quotas)。

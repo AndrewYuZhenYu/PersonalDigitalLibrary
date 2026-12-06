@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    match /users/{uid}/library/{recordId} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'table', 'entityId', 'record', 'hash', 'schemaVersion', 'serverUpdatedAt'
+        ])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.entityId is string
+        && request.resource.data.hash is string
+        && request.resource.data.table in [
+          'books', 'editions', 'files', 'locations',
+          'categories', 'devices', 'readingLists'
+        ];
+      // Deletions are represented by a record: null tombstone.
+      allow delete: if false;
+    }
+    match /users/{uid}/covers/{coverId} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['dataUrl', 'schemaVersion', 'serverUpdatedAt'])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() < 750000;
+      allow delete: if false;
+    }
+    match /users/{uid}/meta/sync {
+      allow read, write: if isOwner(uid);
+    }
+  }
+}

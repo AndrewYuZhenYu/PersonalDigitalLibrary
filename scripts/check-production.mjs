@@ -63,6 +63,22 @@ await page.waitForFunction(
 await page.screenshot({ path: 'test-results/dashboard-mobile.png', fullPage: true });
 if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
   throw new Error('手机横向溢出');
+await page.evaluate(() =>
+  localStorage.setItem(
+    'pdl-firebase-config',
+    JSON.stringify({
+      apiKey: 'AIzaabcdefghijklmnopqrstuvwxy',
+      authDomain: 'example.firebaseapp.com',
+      projectId: 'example-project',
+      appId: '1:123456:web:abcdef',
+    }),
+  ),
+);
+await page.reload();
+await page.getByRole('heading', { name: '书库总览.' }).waitFor();
+await page.evaluate(() => (location.hash = '#/settings'));
+await page.getByText('Firebase 多端同步').waitFor();
+await page.getByText('未登录', { exact: true }).waitFor();
 if (errors.length) throw new Error(errors.join('\n'));
 const result = {
   url: root,
@@ -70,6 +86,7 @@ const result = {
   offlineNavigation: true,
   offlineSearch: true,
   offlineWrite: true,
+  offlineConfiguredFirebaseShell: true,
   mobileOverflow: false,
   pageErrors: errors,
 };

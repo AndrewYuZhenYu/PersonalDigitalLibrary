@@ -2,13 +2,24 @@ import JSZip from 'jszip';
 import { db } from '../database/db';
 import { backupTables, type Backup, type BackupTable } from '../models/types';
 import { safeUrl, download } from '../utils/core';
+function isSyncSetting(key: string) {
+  return (
+    key === 'firebaseBoundAccount' ||
+    key.startsWith('firebaseCheckpoint:') ||
+    key.startsWith('firebaseCovers:') ||
+    key.startsWith('firebaseLastSync:')
+  );
+}
 export async function createBackup(): Promise<Backup> {
   const data = {} as Backup['data'];
   await db.transaction(
     'r',
     backupTables.map((t) => db.table(t)),
     async () => {
-      for (const t of backupTables) data[t] = await db.table(t).toArray();
+      for (const t of backupTables) {
+        const rows = await db.table(t).toArray();
+        data[t] = t === 'settings' ? rows.filter((row) => !isSyncSetting(row.key)) : rows;
+      }
     },
   );
   return { kind: 'pdl-backup', schemaVersion: 1, exportedAt: Date.now(), data };
@@ -101,10 +112,13 @@ export async function previewBackup(
   validateBackup(b);
   const result: ImportPreview[] = [];
   for (const table of tables) {
-    const local = await db.table(table).toArray();
+    const allLocal = await db.table(table).toArray();
+    const local =
+      table === 'settings' ? allLocal.filter((row) => !isSyncSetting(row.key)) : allLocal;
     const key = (x: any) => (table === 'settings' ? x.key : x.id);
     const map = new Map(local.map((x) => [key(x), x]));
-    const incoming = b.data[table];
+    const incoming =
+      table === 'settings' ? b.data[table].filter((row) => !isSyncSetting(row.key)) : b.data[table];
     const incomingKeys = new Set(incoming.map(key));
     result.push({
       table,
@@ -133,6 +147,7 @@ export async function restoreBackup(
   covers: Array<{ id: string; blob: Blob }> = [],
 ) {
   const b = validateBackup(JSON.parse(JSON.stringify(input)));
+  b.data.settings = b.data.settings.filter((row) => !isSyncSetting(row.key));
   await snapshot(mode === 'replace' ? '覆盖导入前自动快照' : '合并导入前自动快照');
   // Validate the resulting graph as well as the incoming graph, before a single write.
   const combined = await createBackup();
@@ -146,6 +161,10 @@ export async function restoreBackup(
       combined.data[table] = [...map.values()];
     }
   }
+  if (tables.includes('settings'))
+    combined.data.settings.push(
+      ...(await db.settings.toArray()).filter((row) => isSyncSetting(row.key)),
+    );
   validateBackup(combined);
   await db.transaction(
     'rw',

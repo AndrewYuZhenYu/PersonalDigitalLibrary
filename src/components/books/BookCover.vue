@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue';
+import { liveQuery } from 'dexie';
 import { db } from '../../database/db';
 import type { Book } from '../../models/types';
 import Icon from '../common/Icon.vue';
@@ -8,13 +9,19 @@ const url = ref('');
 let version = 0;
 watch(
   () => props.book.coverId,
-  async (id) => {
+  (id, _old, onCleanup) => {
     const token = ++version;
     if (url.value) URL.revokeObjectURL(url.value);
     url.value = '';
     if (id) {
-      const cover = await db.covers.get(id);
-      if (token === version && cover) url.value = URL.createObjectURL(cover.blob);
+      const subscription = liveQuery(() => db.covers.get(id)).subscribe({
+        next: (cover) => {
+          if (token !== version) return;
+          if (url.value) URL.revokeObjectURL(url.value);
+          url.value = cover ? URL.createObjectURL(cover.blob) : '';
+        },
+      });
+      onCleanup(() => subscription.unsubscribe());
     }
   },
   { immediate: true },

@@ -1,18 +1,11 @@
-# 元数据同步扩展
+# 元数据同步实现
 
-`MetadataSyncProvider` 和 `syncProviders` 位于 `src/services/storage.ts`。当前没有接入云端同步，也没有自动认证、云端数据库或网络上传。
+Firebase 已接入，使用 Firebase Authentication 邮箱账号与 Cloud Firestore。具体配置和操作见 [Firebase 多端同步](FIREBASE_SYNC.md)。
 
-同步范围是 Book、Edition、文件指纹、Category、Location、书单、阅读状态、设置和变更记录；不默认包含电子书本体、FileSystemHandle 或本地绝对路径。
+`src/services/sync-core.ts` 负责稳定内容 SHA-256、三方比较、墓碑和冲突计划。`src/services/firebase-client.ts` 负责账号、增量读取、Firestore 事务写入、变更通知和封面缩略图。`src/stores/sync.ts` 负责本地游标、已同步内容指纹、账号绑定、事务应用、周期重试和界面状态。
 
-适配器可提供 `authenticate`、`pushChanges`、`pullChanges(cursor)`、`getRemoteVersion`、`resolveConflict` 及 `getSyncStatus`。新增实现应先通过 UUID 与修订号识别实体，再进行字段或记录级冲突处理。`deviceId` 表示操作来源，不能把不同设备的相同文件误当成待删除冗余。
+每条远端记录以 `users/{uid}/library/{table}~{uuid}` 存储，带 `serverUpdatedAt`；客户端用包含边界的时间游标分页读取，避免同一毫秒的记录遗漏。空记录代表永久删除墓碑。当前同步范围为 Book、Edition、LibraryFile、Location、Category、Device、ReadingList；浏览器设置、扫描缓存、文件句柄、原始文件、审计日志及快照留在本地。封面缩略图单独位于 `users/{uid}/covers/{coverId}`。
 
-建议同步协议：
+拉取后先检验完整关系图，再在单个 Dexie 事务内应用云端记录与游标。推送前 Firestore 事务会读取当前文档并比较预期指纹；并发修改导致中断，下一次同步转为人工冲突。已提交的推送按批次推进本地指纹，网络故障时可以重试。不同账号的本地书库不会自动混合。
 
-1. 持久化远端游标及成功提交的本地变更序号。
-2. 推送去重的变更，包括 deletedAt 墓碑。
-3. 拉取增量，校验 schemaVersion、引用、URL 和 SHA-256 唯一性。
-4. 对双方更新显式显示冲突，不以客户端时钟直接决定胜者。
-5. 一个本地事务应用已解决变更，成功后再推进游标。
-6. 断网、认证失效与冲突均不能影响本地馆藏管理。
-
-当前导入备份的“保留本地 / 采用备份”是人工导入策略，不冒充自动云端冲突协议。未来 Firebase、WebDAV、GitHub 私有仓库或自定义 REST API 可使用同一契约，具体认证和权限由适配器负责。
+`MetadataSyncProvider` 和 `syncProviders` 仍保留在 `src/services/storage.ts`，供其他后端实现类似协议。Firebase 使用独立适配器，因为完整记录事务、封面和认证生命周期超出了旧的 `pushChanges` / `pullChanges` 最小接口。

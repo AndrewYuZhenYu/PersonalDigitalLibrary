@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, watch, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useLibrary } from './stores/library';
 import { useUI } from './stores/ui';
+import { useSync } from './stores/sync';
 import { formatBytes } from './utils/core';
 import Icon from './components/common/Icon.vue';
 import Modal from './components/common/Modal.vue';
@@ -14,6 +15,7 @@ import LinkImport from './components/resources/LinkImport.vue';
 import BackupDialog from './components/common/BackupDialog.vue';
 const store = useLibrary(),
   ui = useUI(),
+  sync = useSync(),
   route = useRoute(),
   router = useRouter();
 const search = ref<HTMLInputElement>();
@@ -83,6 +85,7 @@ function resize(e: PointerEvent) {
 }
 onMounted(() => {
   store.init();
+  void sync.start();
   window.addEventListener('keydown', shortcut);
   themeMedia.addEventListener('change', systemTheme);
   window.addEventListener('pdl-update', () => (updateAvailable.value = true));
@@ -155,7 +158,10 @@ onBeforeUnmount(() => {
       <div class="sidebar-bottom">
         <div class="local-note">
           <Icon name="ShieldCheck" :size="20" />
-          <div><strong>本地优先，私密安心</strong><span>馆藏数据仅保存在此浏览器</span></div>
+          <div>
+            <strong>本地优先，私密安心</strong
+            ><span>{{ sync.uid ? '馆藏元数据已连接 Firebase' : '馆藏数据保存在此浏览器' }}</span>
+          </div>
         </div>
         <RouterLink class="nav-link" to="/trash" title="回收站"
           ><Icon name="Trash2" /><span>回收站</span></RouterLink
@@ -202,7 +208,18 @@ onBeforeUnmount(() => {
           ><kbd>Ctrl K</kbd>
         </div>
         <div class="top-actions">
-          <span class="local-status"><i />本地书库</span
+          <RouterLink class="local-status" to="/settings" :title="sync.message || '同步设置'"
+            ><i />{{
+              sync.uid
+                ? sync.status === 'idle'
+                  ? sync.lastSync
+                    ? '云端已同步'
+                    : '云端已连接'
+                  : sync.status === 'syncing'
+                    ? '同步中…'
+                    : '同步需处理'
+                : '本地书库'
+            }}</RouterLink
           ><button
             class="icon-button"
             aria-label="切换深色模式"

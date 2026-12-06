@@ -2,7 +2,7 @@
 
 ## 运行与边界
 
-Vite 生成静态应用，Vue Router 使用 hash，Pinia 管理界面偏好与轻量馆藏投影。Dexie 是唯一持久化管理数据库；文件本体留在用户授权的目录或远程平台。应用不发送书库到服务器，不依赖任何认证服务。
+Vite 生成静态应用，Vue Router 使用 hash，Pinia 管理界面偏好与轻量馆藏投影。Dexie 是本地管理数据库；文件本体留在用户授权的目录或远程平台。用户可选 Firebase 账号同步元数据与封面缩略图；不配置时无需认证，继续独立使用本地数据库。
 
 ## 模块
 
@@ -16,6 +16,7 @@ Vite 生成静态应用，Vue Router 使用 hash，Pinia 管理界面偏好与�
 - `services/devices.ts`：可移植设备索引及 SHA-256 差异。
 - `services/resources.ts`：批量链接解析、候选匹配及不覆盖提交。
 - `services/storage.ts`：本地与手动链接适配器、云存储与同步契约。
+- `services/sync-core.ts`、`firebase-client.ts`、`stores/sync.ts`：三方冲突计划、Firestore 增量事务和同步生命周期。
 - `views/`、`components/`：按功能拆分的页面、表单及虚拟窗口。
 
 ## 一致性
@@ -32,6 +33,6 @@ Vite 生成静态应用，Vue Router 使用 hash，Pinia 管理界面偏好与�
 
 ## 安全
 
-界面文本使用 Vue 转义，不渲染不可信 HTML。EPUB XML 只提取文本和白名单位图封面，不加载文档脚本。链接仅允许不带内嵌凭证的 HTTP/HTTPS。CSV 导出转义单元格并处理公式前缀。文件句柄、原始文件和授权不进入备份或设备索引。云端凭证不能写入前端或仓库。
+界面文本使用 Vue 转义，不渲染不可信 HTML。EPUB XML 只提取文本和白名单位图封面，不加载文档脚本。链接仅允许不带内嵌凭证的 HTTP/HTTPS。CSV 导出转义单元格并处理公式前缀。文件句柄、原始文件和授权不进入备份、设备索引或 Firebase。Firebase Web 配置是公开项目标识；账号密码由官方 Authentication SDK 处理，服务账号私钥不能写入前端或仓库。Firestore 规则只允许账号访问自己的数据。
 
 生产 Service Worker 的预缓存清单由构建资源生成，作用域受子路径限制；仅缓存同源应用资源，书库数据库与文件本体不在预缓存清单中。更新等待用户离开页面后激活，避免中断导入。

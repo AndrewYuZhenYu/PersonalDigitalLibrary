@@ -2231,6 +2231,66 @@ mark {
   gap: 24px;
   align-items: start;
 }
+.sync-panel {
+  grid-column: 1 / -1;
+}
+.sync-panel details {
+  margin-top: 18px;
+}
+.sync-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.sync-panel .sync-config,
+.sync-login .form-grid {
+  margin-top: 18px;
+}
+.sync-conflicts {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.sync-conflict-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+.sync-conflict-card {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+}
+.sync-conflict-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.sync-conflict-compare pre {
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sync-conflict-row strong,
+.sync-conflict-row small {
+  display: block;
+}
+.sync-conflict-row small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sync-conflict-row select {
+  width: min(180px, 42%);
+}
+@media (max-width: 720px) {
+  .sync-conflict-compare {
+    grid-template-columns: 1fr;
+  }
+}
 .settings-layout .panel > .section-heading {
   border-bottom: 1px solid var(--border);
   padding-bottom: 20px;

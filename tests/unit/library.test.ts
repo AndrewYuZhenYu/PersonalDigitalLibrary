@@ -242,6 +242,26 @@ describe('备份、设备索引、资源导入与安全', () => {
     expect(await db.snapshots.count()).toBe(2);
     expect(await integrityCheck()).toEqual([]);
   });
+  it('备份不外传 Firebase 账号绑定和游标，恢复时保留本机同步状态', async () => {
+    await db.settings.bulkPut([
+      { key: 'preferences', value: { theme: 'dark' } },
+      { key: 'firebaseBoundAccount', value: 'project:local-user' },
+      {
+        key: 'firebaseCheckpoint:project:local-user',
+        value: { cursorMs: 123, hashes: { a: 'b' } },
+      },
+    ]);
+    const backup = await createBackup();
+    expect(backup.data.settings.map((row) => row.key)).toEqual(['preferences']);
+    backup.data.settings.push({ key: 'firebaseBoundAccount', value: 'foreign-user' });
+    await restoreBackup(backup, 'replace');
+    expect((await db.settings.get('firebaseBoundAccount'))?.value).toBe('project:local-user');
+    expect((await db.settings.get('firebaseCheckpoint:project:local-user'))?.value).toEqual({
+      cursorMs: 123,
+      hashes: { a: 'b' },
+    });
+    expect((await db.settings.get('preferences'))?.value).toEqual({ theme: 'dark' });
+  });
   it('拒绝损坏关联、重复指纹及危险协议；事务不会半途写入', async () => {
     await (await scanFiles([{ name: 'a.txt', content: 'a' }])).commit(options());
     const backup = await createBackup();

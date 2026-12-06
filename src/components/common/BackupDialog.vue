@@ -10,10 +10,12 @@ import {
 } from '../../services/backup';
 import { backupTables, type Backup, type BackupTable } from '../../models/types';
 import { useUI } from '../../stores/ui';
+import { useSync } from '../../stores/sync';
 import Modal from './Modal.vue';
 import Icon from './Icon.vue';
 const emit = defineEmits<{ close: [] }>(),
   ui = useUI();
+const sync = useSync();
 const mode = ref<'merge' | 'replace'>('merge'),
   conflict = ref<'local' | 'incoming'>('local'),
   backup = ref<Backup>(),
@@ -47,9 +49,10 @@ async function restore() {
   if (
     !(await ui.confirm(
       '确认恢复数据',
-      mode.value === 'replace'
+      (mode.value === 'replace'
         ? '所选数据表将被覆盖。已自动保留的快照可用于恢复。请核对下方新增、冲突及移除数量。'
-        : '将按所选冲突策略合并数据，并先保存当前数据库快照。',
+        : '将按所选冲突策略合并数据，并先保存当前数据库快照。') +
+        (sync.uid ? ' 当前已登录 Firebase；恢复后的馆藏变化会在下次同步时传到云端。' : ''),
     ))
   )
     return;
@@ -160,6 +163,7 @@ async function restore() {
     >
     <div class="callout">
       浏览器可能清理本地数据。请定期将备份保存到独立磁盘。覆盖前会自动创建数据库快照，可在设置中心恢复。
+      {{ sync.uid ? '当前 Firebase 已连接，恢复结果将在下次同步时影响云端。' : '' }}
     </div>
     <template #footer
       ><button class="button" :disabled="busy" @click="emit('close')">关闭</button

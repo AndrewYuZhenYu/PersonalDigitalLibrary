@@ -8,3 +8,4 @@ playwright-report/
 coverage/
 .DS_Store
 .idea/
+firebase-debug.log

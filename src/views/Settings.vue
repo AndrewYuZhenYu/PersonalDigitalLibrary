@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue';
 import { db } from '../database/db';
 import { useUI } from '../stores/ui';
 import { useLibrary } from '../stores/library';
+import { useSync } from '../stores/sync';
 import { integrityCheck } from '../services/library';
 import { snapshot, restoreBackup } from '../services/backup';
 import { backupTables, type Snapshot } from '../models/types';
@@ -10,9 +11,11 @@ import { date, formatBytes, entity, deviceId } from '../utils/core';
 import { formats } from '../services/scanner';
 import Modal from '../components/common/Modal.vue';
 import Icon from '../components/common/Icon.vue';
+import FirebaseSync from '../components/common/FirebaseSync.vue';
 const navigator = window.navigator;
 const ui = useUI(),
   store = useLibrary(),
+  sync = useSync(),
   snapshots = ref<Snapshot[]>([]),
   lastBackup = ref(0),
   estimate = ref<StorageEstimate>(),
@@ -47,7 +50,7 @@ async function restore(s: Snapshot) {
   if (
     await ui.confirm(
       '恢复数据库快照',
-      `将完整恢复到 ${date(s.createdAt)} 的 ${s.data.data.books.length} 本书、${s.data.data.files.length} 个文件、${s.data.data.locations.length} 个存储位置。当前数据库会先另存快照。`,
+      `将完整恢复到 ${date(s.createdAt)} 的 ${s.data.data.books.length} 本书、${s.data.data.files.length} 个文件、${s.data.data.locations.length} 个存储位置。当前数据库会先另存快照。${sync.uid ? '下次 Firebase 同步会将恢复后的变化传到云端。' : ''}`,
     )
   ) {
     await restoreBackup(s.data, 'replace', 'incoming', [...backupTables], s.covers);
@@ -66,6 +69,7 @@ async function inspect() {
 async function clearAll() {
   if (resetText.value !== '清空书库') return;
   await snapshot('恢复初始状态前快照');
+  if (sync.uid) await sync.logout();
   await db.transaction(
     'rw',
     [...backupTables.map((t) => db.table(t)), db.covers, db.bindings],
@@ -106,6 +110,7 @@ async function saveRules() {
     <RouterLink class="button" to="/history"><Icon name="History" />查看变更记录</RouterLink>
   </div>
   <div class="settings-layout">
+    <FirebaseSync />
     <section class="panel">
       <div class="section-heading">
         <h2><Icon name="Sun" />外观与阅读</h2>
@@ -283,13 +288,6 @@ async function saveRules() {
         </div>
         <span class="badge">暂未接入</span>
       </div>
-      <div class="integration-row">
-        <Icon name="Database" />
-        <div class="grow">
-          <strong>云端元数据同步</strong><small>与电子书文件同步独立，当前不上传馆藏数据</small>
-        </div>
-        <span class="badge">暂未接入</span>
-      </div>
       <h3>快捷键</h3>
       <p class="muted">
         Ctrl / ⌘ K：全局搜索<br />Ctrl / ⌘ I：导入书库<br />Shift + 勾选：范围选择<br />右键书籍：快捷操作<br />Esc：关闭对话框
@@ -299,6 +297,7 @@ async function saveRules() {
   <Modal v-if="reset" title="恢复初始状态" @close="reset = false"
     ><p class="text-danger">
       这将清空当前馆藏、文件索引、分类、资源与设置。系统会保留重置前快照，实际电子书文件不受影响。
+      {{ sync.uid ? '当前 Firebase 账号会退出；云端数据保留，下次登录可重新下载。' : '' }}
     </p>
     <label>输入“清空书库”进行二次确认<input v-model="resetText" placeholder="清空书库" /></label
     ><template #footer

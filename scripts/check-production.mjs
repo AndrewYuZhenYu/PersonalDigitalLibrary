@@ -27,8 +27,18 @@ await page.reload();
 await page.getByRole('heading', { name: '书库总览.' }).waitFor();
 await page.screenshot({ path: 'test-results/dashboard-desktop.png', fullPage: true });
 await page.getByRole('link', { name: '全部书籍' }).first().click();
-await page.reload();
+// RouterLink completes navigation asynchronously; wait before refreshing the deep link.
 await page.getByRole('heading', { name: /全部书籍/ }).waitFor();
+await page.reload();
+try {
+  await page.getByRole('heading', { name: /全部书籍/ }).waitFor();
+} catch (error) {
+  console.log('REFRESH-URL', page.url());
+  console.log('REFRESH-BODY', await page.locator('body').innerText());
+  console.log('ERRORS', errors);
+  await page.screenshot({ path: 'test-results/refresh-error.png', fullPage: true });
+  throw error;
+}
 console.log(
   'OFFLINE-START',
   await page.evaluate(async () => ({

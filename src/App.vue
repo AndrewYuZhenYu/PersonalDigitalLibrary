@@ -204,6 +204,15 @@ onBeforeUnmount(() => {
           ><kbd>Ctrl K</kbd>
         </div>
         <div class="top-actions">
+          <a
+            class="homepage-link"
+            href="https://andrewyuzhenyu.github.io/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="打开个人主页"
+            aria-label="打开个人主页（新标签页）"
+            ><Icon name="ExternalLink" :size="16" /><span>个人主页</span></a
+          >
           <RouterLink
             class="local-status"
             to="/settings"

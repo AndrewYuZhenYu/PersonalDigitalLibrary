@@ -567,6 +567,26 @@ svg {
   align-items: center;
   gap: 17px;
 }
+.homepage-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.homepage-link:hover {
+  background: var(--bg);
+  border-color: #b8c9c6;
+  color: var(--accent);
+}
 .local-status {
   display: flex;
   align-items: center;
@@ -2616,6 +2636,13 @@ mark {
   .global-search {
     max-width: 55%;
   }
+  .homepage-link {
+    width: 36px;
+    padding: 0;
+  }
+  .homepage-link span {
+    display: none;
+  }
   .sidebar-collapsed {
     grid-template-columns: 78px minmax(0, 1fr);
   }
@@ -2698,6 +2725,14 @@ mark {
   }
   .top-actions {
     gap: 6px;
+  }
+  .homepage-link {
+    width: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+  .homepage-link span {
+    display: none;
   }
   .top-actions .local-status,
   .top-actions .avatar {

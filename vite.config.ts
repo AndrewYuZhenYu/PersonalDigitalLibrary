@@ -24,7 +24,9 @@ function offlineShell(): Plugin {
             .map((x) => './' + x),
         ]),
       ];
-      const fingerprint = createHash('sha256').update(JSON.stringify(paths));
+      const fingerprint = createHash('sha256')
+        .update('cache-first-shell-v2')
+        .update(JSON.stringify(paths));
       for (const asset of [
         'manifest.webmanifest',
         'icons/brand-64.png',
@@ -44,7 +46,7 @@ const ASSETS=${JSON.stringify(paths)};
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
 self.addEventListener('message',event=>{if(event.data==='ACTIVATE')self.skipWaiting()});
 self.addEventListener('activate',event=>event.waitUntil((async()=>{await self.clients.claim();const keys=(await caches.keys()).filter(k=>k.startsWith('pdl-shell-'));for(const key of keys.slice(0,-2))await caches.delete(key)})()));
-self.addEventListener('fetch',event=>{const request=event.request;if(request.method!=='GET'||new URL(request.url).origin!==self.location.origin)return;event.respondWith((async()=>{if(request.mode==='navigate'){try{return await fetch(request)}catch{return await caches.match(new URL('./index.html',self.location).href,{ignoreVary:true})||Response.error()}}return await caches.match(request,{ignoreVary:true})||fetch(request)})())});
+self.addEventListener('fetch',event=>{const request=event.request;if(request.method!=='GET'||new URL(request.url).origin!==self.location.origin)return;event.respondWith((async()=>{const cache=await caches.open(CACHE);if(request.mode==='navigate'){const shell=await cache.match(new URL('./index.html',self.location).href,{ignoreVary:true});if(shell)return shell;try{return await fetch(request)}catch{return Response.error()}}return await cache.match(request,{ignoreVary:true})||fetch(request)})())});
 `,
       });
     },

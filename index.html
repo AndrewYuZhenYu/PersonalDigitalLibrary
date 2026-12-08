@@ -12,7 +12,59 @@
     <link rel="preload" as="image" href="./icons/brand-128.png" fetchpriority="high" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div
+        role="status"
+        style="
+          min-height: 100vh;
+          display: grid;
+          place-content: center;
+          gap: 14px;
+          text-align: center;
+          font:
+            16px system-ui,
+            sans-serif;
+          color: #183747;
+          background: #f6f7f9;
+        "
+      >
+        <strong style="font-size: 26px">藏书库</strong>
+        <span id="load-status">正在打开书库…</span>
+        <button
+          id="load-retry"
+          type="button"
+          hidden
+          style="
+            justify-self: center;
+            padding: 9px 18px;
+            border: 0;
+            border-radius: 6px;
+            background: #183747;
+            color: white;
+            cursor: pointer;
+          "
+          onclick="location.reload()"
+        >
+          重新加载
+        </button>
+      </div>
+    </div>
+    <script>
+      window.addEventListener(
+        'error',
+        function (event) {
+          if (!(
+            event.target instanceof HTMLScriptElement || event.target instanceof HTMLLinkElement
+          ))
+            return;
+          const status = document.getElementById('load-status');
+          const retry = document.getElementById('load-retry');
+          if (status) status.textContent = '页面资源未能加载，请重新加载。';
+          if (retry) retry.hidden = false;
+        },
+        true,
+      );
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

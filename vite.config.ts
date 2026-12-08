@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function offlineShell(): Plugin {
   return {
@@ -22,7 +24,17 @@ function offlineShell(): Plugin {
             .map((x) => './' + x),
         ]),
       ];
-      const version = createHash('sha256').update(JSON.stringify(paths)).digest('hex').slice(0, 12);
+      const fingerprint = createHash('sha256').update(JSON.stringify(paths));
+      for (const asset of [
+        'manifest.webmanifest',
+        'icons/brand-64.png',
+        'icons/brand-128.png',
+        'icons/icon-180.png',
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+      ])
+        fingerprint.update(readFileSync(resolve(process.cwd(), 'public', asset)));
+      const version = fingerprint.digest('hex').slice(0, 12);
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',

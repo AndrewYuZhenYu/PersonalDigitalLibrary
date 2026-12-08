@@ -337,15 +337,16 @@ async function copy(value: string) {
             <div v-for="l in resourceList(f.id)" :key="l.id" class="resource-row">
               <Icon :name="l.type === 'local' ? 'HardDrive' : 'Cloud'" />
               <div class="grow">
-                <strong
-                  >{{ l.name || l.provider }}
-                  <span class="muted small">{{ l.provider }}</span></strong
-                ><small>{{
+                <strong>
+                  <span v-if="l.type === 'remote'" class="resource-provider">{{
+                    l.provider || '云端资源'
+                  }}</span>{{ l.type === 'remote' ? ' ' : '' }}{{ l.name || f.filename }}
+                </strong>
+                <small>{{
                   l.type === 'local'
                     ? `${store.devices.find((d) => d.id === l.ownerDeviceId)?.name || '其他设备'} / ${l.relativePath}`
                     : l.url || l.shareUrl
-                }}</small
-                ><small
+                }}</small><small
                   >{{ l.expiresAt && l.expiresAt < Date.now() ? '已过期' : resourceLabels[l.status]
                   }}{{ l.password ? ' · 提取码：' + l.password : '' }}</small
                 >

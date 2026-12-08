@@ -78,12 +78,18 @@ test('分类与标签筛选、连续字体调节和云端资源优先显示', as
     const remoteLocation = {
       ...baseLocation,
       ...entity(),
-      name: '云端测试',
+      name: 'book.pdf',
       type: 'remote',
-      provider: '云端测试',
+      provider: 'GitHub',
       relativePath: '',
       url: 'https://example.org/book.pdf',
       linkType: 'share',
+    };
+    const anotherRemoteLocation = {
+      ...remoteLocation,
+      ...entity(),
+      provider: 'OneDrive',
+      url: 'https://example.org/backup.pdf',
     };
     await db.transaction(
       'rw',
@@ -93,7 +99,7 @@ test('分类与标签筛选、连续字体调节和云端资源优先显示', as
         await db.books.bulkAdd([book, unclassified]);
         await db.editions.add(edition);
         await db.files.add(file);
-        await db.locations.bulkAdd([baseLocation, remoteLocation]);
+        await db.locations.bulkAdd([baseLocation, remoteLocation, anotherRemoteLocation]);
       },
     );
     return { parent: parent.id, child: child.id };
@@ -117,8 +123,19 @@ test('分类与标签筛选、连续字体调节和云端资源优先显示', as
   await page.getByRole('button', { name: '已分类测试书籍', exact: true }).click();
   await page.getByRole('button', { name: '版本与文件', exact: true }).click();
   const rows = page.locator('.resource-row');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText('云端测试');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).locator('.resource-provider')).toBeVisible();
+  await expect(rows.nth(1).locator('.resource-provider')).toBeVisible();
+  expect((await rows.locator('.resource-provider').allTextContents()).sort()).toEqual([
+    'GitHub',
+    'OneDrive',
+  ]);
+  await expect(rows.filter({ hasText: 'GitHub book.pdf' }).locator('strong')).toContainText(
+    'GitHub book.pdf',
+  );
+  await expect(rows.filter({ hasText: 'OneDrive book.pdf' }).locator('strong')).toContainText(
+    'OneDrive book.pdf',
+  );
   await expect(rows.last()).toContainText('本地测试');
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
 

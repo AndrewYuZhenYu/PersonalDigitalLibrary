@@ -1588,6 +1588,19 @@ code {
   font-size: 0.85rem;
   display: block;
 }
+.resource-provider {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-light);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
 .resource-row small {
   display: block;
   font-size: 0.71rem;

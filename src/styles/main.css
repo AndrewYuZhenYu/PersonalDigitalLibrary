@@ -298,25 +298,26 @@ svg {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 12px;
+  gap: 12px;
+  padding: 0 8px;
   color: #f7f6ee;
 }
 .brand-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
-  border: 1px solid #d9bc7833;
-  border-radius: 8px;
-  background: #ffffff06;
+  overflow: hidden;
+  border: 1px solid #f7e9c0;
+  border-radius: 11px;
+  background: #fff;
 }
 .brand-icon img {
   display: block;
-  width: 42px;
-  height: 42px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 .brand-copy strong {
@@ -581,20 +582,22 @@ svg {
   background: #7eab8f;
 }
 .avatar {
-  width: 31px;
-  height: 31px;
+  width: 42px;
+  height: 42px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: #183747;
-  border: 1px solid #d9bc7833;
+  background: #fff;
+  border: 1px solid #d9e0e2;
+  overflow: hidden;
 }
 .avatar img {
   display: block;
-  width: 27px;
-  height: 27px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+  border-radius: 50%;
 }
 .page {
   padding: 36px 38px 26px;
@@ -767,6 +770,9 @@ svg {
   font-size: 0.62rem;
   letter-spacing: 1.3px;
   gap: 15px;
+}
+.art-book.b3 img {
+  border-radius: 4px;
 }
 .art-base {
   position: absolute;
@@ -1755,6 +1761,7 @@ code {
   height: 24px;
   object-fit: contain;
   flex-shrink: 0;
+  border-radius: 3px;
   margin-top: auto;
 }
 .cover-footer {
@@ -2463,7 +2470,8 @@ mark {
   border-color: #35645b;
 }
 [data-theme='dark'] .avatar {
-  background: #102632;
+  background: #fff;
+  border-color: #d9e0e2;
 }
 [data-theme='dark'] .sidebar {
   background: #102632;

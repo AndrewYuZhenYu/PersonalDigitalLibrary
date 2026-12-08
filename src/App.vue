@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
     />
     <aside class="sidebar">
       <RouterLink class="brand" to="/" aria-label="藏书库 · 个人数字图书馆"
-        ><div class="brand-icon"><img :src="brandIcon" alt="" width="44" height="44" /></div>
+        ><div class="brand-icon"><img :src="brandIcon" alt="" width="52" height="52" /></div>
         <div class="brand-copy">
           <strong>藏书库<span>PERSONAL LIBRARY</span></strong>
         </div></RouterLink
@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
           >
             <Icon :name="ui.prefs.theme === 'dark' ? 'Sun' : 'Moon'" /></button
           ><RouterLink class="avatar" to="/settings" title="书库设置" aria-label="书库设置"
-            ><img :src="brandIcon" alt="" width="27" height="27"
+            ><img :src="brandIcon" alt="" width="42" height="42"
           /></RouterLink>
         </div>
       </header>

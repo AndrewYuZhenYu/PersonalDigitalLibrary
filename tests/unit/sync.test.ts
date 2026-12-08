@@ -23,6 +23,40 @@ async function remote(record: Record<string, unknown> | null): Promise<RemoteRec
 }
 
 describe('Firebase sync planning', () => {
+  it('uploads category nodes before books and pulls a completed primary classification', async () => {
+    const root = { id: 'root', parentId: null, name: '文学', revision: 1 };
+    const child = { id: 'child', parentId: 'root', name: '小说', revision: 1 };
+    const book = { id: 'book-1', categoryIds: ['child'], primaryCategoryId: 'child', revision: 2 };
+    const first = await planSync({ books: [book], categories: [root, child] }, [], {});
+    expect(first.pushes.map((action) => action.table)).toEqual([
+      'categories',
+      'categories',
+      'books',
+    ]);
+
+    const old = { ...book, categoryIds: [], primaryCategoryId: undefined, revision: 1 };
+    const bookKey = recordKey('books', book.id);
+    const baseline = { [bookKey]: await recordHash(old) };
+    const completed: RemoteRecord = {
+      key: bookKey,
+      table: 'books',
+      id: book.id,
+      record: book,
+      hash: await recordHash(book),
+      updatedAtMs: 1,
+    };
+    const received = await planSync({ books: [old] }, [completed], baseline);
+    expect(received.pulls[0].record).toMatchObject({
+      categoryIds: ['child'],
+      primaryCategoryId: 'child',
+    });
+    const concurrent = await planSync(
+      { books: [{ ...old, title: '旧设备编辑' }] },
+      [completed],
+      baseline,
+    );
+    expect(concurrent.conflicts).toHaveLength(1);
+  });
   it('uses stable content hashes independent of object key order', async () => {
     expect(await recordHash({ a: 1, b: { x: 2, y: 3 } })).toBe(
       await recordHash({ b: { y: 3, x: 2 }, a: 1 }),

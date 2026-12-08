@@ -1,5 +1,6 @@
 import Fuse from 'fuse.js';
 import { db } from '../database/db';
+import { categoryIndex } from '../services/categories';
 let index: Fuse<{ id: string; text: string }> | undefined;
 let generation = 0;
 self.onmessage = async ({ data }) => {
@@ -28,7 +29,7 @@ self.onmessage = async ({ data }) => {
         const f = fMap.get(l.fileId);
         if (f && !l.deletedAt) byBook.get(f.bookId)?.push(l.provider, l.relativePath, l.notes);
       }
-      const cats = new Map(categories.map((c) => [c.id, c.name]));
+      const cats = categoryIndex(categories);
       index = new Fuse(
         books
           .filter((b) => !b.deletedAt)
@@ -45,7 +46,7 @@ self.onmessage = async ({ data }) => {
               b.isbn10,
               b.publisher,
               ...b.tags,
-              ...b.categoryIds.map((id) => cats.get(id)),
+              ...b.categoryIds.map((id) => cats.path(id)),
               b.notes,
               b.description,
               ...(byBook.get(b.id) || []),

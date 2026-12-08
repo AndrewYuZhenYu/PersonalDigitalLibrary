@@ -3,13 +3,14 @@ import type { SheetData } from 'write-excel-file/browser';
 import { csv } from './resources';
 import { download } from '../utils/core';
 import { readLabels } from '../models/types';
+import { categoryIndex } from './categories';
 export async function exportCatalogue(format: 'csv' | 'xlsx' | 'txt' | 'md', ids?: string[]) {
   const scope = ids ? new Set(ids) : undefined;
   const books = (await db.books.toArray()).filter(
     (b) => !b.deletedAt && (!scope || scope.has(b.id)),
   );
   const categories = await db.categories.toArray();
-  const cats = new Map(categories.map((c) => [c.id, c.name]));
+  const cats = categoryIndex(categories);
   const rows: unknown[][] = [
     ['ID', '书名', '作者', '出版社', 'ISBN', '分类', '标签', '语言', '阅读状态', '进度', '评分'],
     ...books.map((b) => [
@@ -18,7 +19,7 @@ export async function exportCatalogue(format: 'csv' | 'xlsx' | 'txt' | 'md', ids
       b.authors.join(' / '),
       b.publisher,
       b.isbn13 || b.isbn10,
-      b.categoryIds.map((id) => cats.get(id) || '').join(' / '),
+      b.categoryIds.map((id) => cats.path(id)).join('；'),
       b.tags.join(' / '),
       b.language,
       readLabels[b.status],
@@ -34,17 +35,22 @@ export async function exportCatalogue(format: 'csv' | 'xlsx' | 'txt' | 'md', ids
       'text/plain',
     );
   else if (format === 'md') {
-    const groups = new Map<string, typeof books>();
+    const groups = new Map<string, { label: string; books: typeof books }>();
     for (const b of books) {
-      const key = cats.get(b.primaryCategoryId || b.categoryIds[0]) || '待分类';
-      groups.set(key, [...(groups.get(key) || []), b]);
+      const primary =
+        b.primaryCategoryId || (b.categoryIds.length === 1 ? b.categoryIds[0] : undefined);
+      const root = primary ? cats.root(primary) : undefined;
+      const key = root?.id || '__uncategorized__';
+      const group = groups.get(key) || { label: root?.name || '待分类', books: [] };
+      group.books.push(b);
+      groups.set(key, group);
     }
     download(
       '# 我的数字图书馆\n\n' +
-        [...groups]
+        [...groups.values()]
           .map(
-            ([name, bs]) =>
-              `## ${name}\n\n` +
+            ({ label, books: bs }) =>
+              `## ${label}\n\n` +
               bs
                 .map((b) => `- ${b.title.replace(/[\[\]<>]/g, '')} — ${b.authors.join('、')}`)
                 .join('\n'),

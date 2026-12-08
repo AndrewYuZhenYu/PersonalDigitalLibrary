@@ -13,6 +13,7 @@ import type {
 } from '../models/types';
 import { entity, deviceId } from '../utils/core';
 import { statistics } from '../services/statistics';
+import { categoryIndex } from '../services/categories';
 export const useLibrary = defineStore('library', () => {
   const books = shallowRef<Book[]>([]),
     editions = shallowRef<Edition[]>([]),
@@ -34,6 +35,7 @@ export const useLibrary = defineStore('library', () => {
       devices.value,
     ),
   );
+  const categoryTree = computed(() => categoryIndex(categories.value, books.value));
   async function init() {
     try {
       if (!(await db.devices.get(deviceId())))
@@ -92,6 +94,7 @@ export const useLibrary = defineStore('library', () => {
     ready,
     error,
     stats,
+    categoryTree,
     version,
     init,
   };

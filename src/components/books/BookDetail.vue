@@ -200,12 +200,17 @@ async function copy(value: string) {
           <div>
             <dt>分类</dt>
             <dd>
-              {{
-                book.categoryIds
-                  .map((id) => store.categories.find((c) => c.id === id)?.name)
-                  .filter(Boolean)
-                  .join(' / ') || '待分类'
-              }}
+              <div v-if="book.primaryCategoryId">
+                主：{{ store.categoryTree.path(book.primaryCategoryId) }}
+              </div>
+              <div v-else-if="book.categoryIds.length">主分类待确认</div>
+              <div
+                v-for="id in book.categoryIds.filter((id) => id !== book!.primaryCategoryId)"
+                :key="id"
+              >
+                {{ book.primaryCategoryId ? '辅：' : '候选：' }}{{ store.categoryTree.path(id) }}
+              </div>
+              <span v-if="!book.categoryIds.length">待分类</span>
             </dd>
           </div>
           <div>

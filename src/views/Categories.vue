@@ -4,7 +4,12 @@ import { useLibrary } from '../stores/library';
 import { useUI } from '../stores/ui';
 import type { Category } from '../models/types';
 import { entity } from '../utils/core';
-import { saveCategory, removeCategory, descendants, batchEdit } from '../services/library';
+import {
+  saveCategory,
+  removeCategory,
+  installStandardCategories,
+  batchClassify,
+} from '../services/library';
 import Modal from '../components/common/Modal.vue';
 import Icon from '../components/common/Icon.vue';
 import EmptyState from '../components/common/EmptyState.vue';
@@ -18,18 +23,48 @@ const query = ref(''),
   expanded = ref(new Set<string>()),
   dragged = ref('');
 const categories = computed(() => store.categories.filter((c) => !c.deletedAt));
+const tree = computed(() => store.categoryTree);
+const editingSubtree = computed(
+  () => new Set(editing.value ? tree.value.descendants(editing.value.id) : []),
+);
+const removingSubtree = computed(
+  () => new Set(remove.value ? tree.value.descendants(remove.value.id) : []),
+);
+const repairable = computed(() =>
+  store.books.filter(
+    (b) =>
+      !b.deletedAt &&
+      !b.primaryCategoryId &&
+      b.categoryIds.length === 1 &&
+      tree.value.byId.has(b.categoryIds[0]),
+  ),
+);
+const ambiguous = computed(
+  () =>
+    store.books.filter((b) => !b.deletedAt && !b.primaryCategoryId && b.categoryIds.length > 1)
+      .length,
+);
 const rows = computed(() => {
   const out: Array<{ item: Category; depth: number }> = [];
+  const visible = new Set<string>();
+  if (query.value.trim())
+    for (const category of categories.value)
+      if (
+        tree.value
+          .path(category.id)
+          .toLocaleLowerCase()
+          .includes(query.value.trim().toLocaleLowerCase())
+      )
+        for (const ancestor of tree.value.ancestors(category.id)) visible.add(ancestor.id);
   function walk(parentId: string | null, depth: number) {
-    for (const item of categories.value
-      .filter((c) => c.parentId === parentId)
-      .sort((a, b) => a.order - b.order)) {
+    for (const item of tree.value.children.get(parentId) || []) {
+      if (query.value && !visible.has(item.id)) continue;
       out.push({ item, depth });
       if (expanded.value.has(item.id) || query.value) walk(item.id, depth + 1);
     }
   }
   walk(null, 0);
-  return out.filter((r) => !query.value || r.item.name.includes(query.value));
+  return out;
 });
 function edit(parentId: string | null = null) {
   editing.value = {
@@ -83,34 +118,23 @@ async function reorder(item: Category, delta: number) {
   await saveCategory({ ...b, order: index });
 }
 async function template() {
-  const groups: Record<string, string[]> = {
-    自然科学: ['数学', '物理学', '化学'],
-    工程与技术: ['计算机科学', '电子工程'],
-    社会科学: ['经济学', '金融学', '心理学', '法学'],
-    人文学科: ['哲学', '历史学', '文学'],
-    语言学习: ['英语', '其他语言'],
-  };
-  for (const [name, children] of Object.entries(groups)) {
-    const parent = {
-      ...entity(),
-      name,
-      parentId: null,
-      color: '#587a8b',
-      icon: 'Folder',
-      order: categories.value.length,
-    };
-    await saveCategory(parent);
-    for (const child of children)
-      await saveCategory({
-        ...entity(),
-        name: child,
-        parentId: parent.id,
-        color: parent.color,
-        icon: 'Folder',
-        order: 0,
-      });
-  }
-  ui.notify('已建立可自由修改的初始分类');
+  const added = await installStandardCategories();
+  ui.notify(added ? `已补充 ${added} 个标准分类` : '标准分类已齐全');
+}
+async function repairPrimary() {
+  if (!repairable.value.length) return;
+  if (
+    !(await ui.confirm(
+      '修复主分类',
+      `将为 ${repairable.value.length} 本只有一个分类的书籍设置主分类；${ambiguous.value} 本多分类书籍需人工确认。`,
+    ))
+  )
+    return;
+  const result = await batchClassify(
+    repairable.value.map((b) => b.id),
+    'repair',
+  );
+  ui.notify(`已修复 ${result.updated} 本书的主分类`);
 }
 </script>
 <template>
@@ -121,8 +145,9 @@ async function template() {
       <p>以层级建立秩序，以标签连接不同领域。</p>
     </div>
     <div class="button-row">
-      <button v-if="!categories.length" class="button" @click="ui.run(template)">
-        使用学科模板</button
+      <button class="button" @click="ui.run(template)">补充标准分类体系</button
+      ><button v-if="repairable.length" class="button" @click="ui.run(repairPrimary)">
+        修复 {{ repairable.length }} 本缺失主分类</button
       ><button class="button primary" @click="edit()"><Icon name="Plus" />新建分类</button>
     </div>
   </div>
@@ -136,6 +161,10 @@ async function template() {
         />
       </div>
       <span class="muted small">拖到分类上可设为子分类 · {{ categories.length }} 个分类</span>
+      <button class="text-button" @click="expanded = new Set(categories.map((c) => c.id))">
+        全部展开
+      </button>
+      <button class="text-button" @click="expanded = new Set()">全部折叠</button>
     </div>
     <div class="root-drop" @dragover.prevent @drop.prevent="ui.run(() => dropped(''))">
       拖到这里移动为顶级分类
@@ -157,19 +186,20 @@ async function template() {
       @drop.prevent.stop="ui.run(() => dropped(item.id))"
     >
       <Icon name="GripVertical" :size="16" /><button
+        v-if="(tree.children.get(item.id) || []).length"
         class="icon-button"
         :aria-label="'展开或收起' + item.name"
         @click="toggle(item.id)"
       >
         <Icon :name="expanded.has(item.id) ? 'ChevronDown' : 'ChevronRight'" :size="15" /></button
-      ><Icon :name="item.icon" :style="{ color: item.color }" /><strong class="grow">{{
-        item.name
-      }}</strong
-      ><span class="muted small"
-        >{{
-          store.books.filter((b) => !b.deletedAt && b.categoryIds.includes(item.id)).length
-        }}
-        本</span
+      ><span v-else class="icon-button" aria-hidden="true" /><Icon
+        :name="item.icon"
+        :style="{ color: item.color }"
+      />
+      <div class="grow category-path-label" :title="tree.path(item.id)">
+        <strong>{{ item.name }}</strong><small class="muted">{{ tree.path(item.id) }}</small>
+      </div>
+      <span class="muted small">{{ tree.count(item.id) }} 本</span
       ><button class="icon-button" aria-label="上移分类" @click="ui.run(() => reorder(item, -1))">
         ↑</button
       ><button class="icon-button" aria-label="下移分类" @click="ui.run(() => reorder(item, 1))">
@@ -215,13 +245,11 @@ async function template() {
         >父分类<select v-model="editing.parentId">
           <option :value="null">顶级分类</option>
           <option
-            v-for="c in categories.filter(
-              (c) => !descendants(categories, editing!.id).includes(c.id),
-            )"
+            v-for="c in categories.filter((c) => !editingSubtree.has(c.id))"
             :key="c.id"
             :value="c.id"
           >
-            {{ c.name }}
+            {{ tree.path(c.id) }}
           </option>
         </select></label
       ><label>分类颜色<input v-model="editing.color" type="color" /></label
@@ -240,16 +268,21 @@ async function template() {
       ><button class="button primary" form="category-form" type="submit">保存分类</button></template
     ></Modal
   ><Modal v-if="remove" :title="merging ? '合并分类' : '删除分类'" @close="remove = undefined"
-    ><p>「{{ remove.name }}」及其子分类中的书籍将转移到指定分类。书籍和文件不会被删除。</p>
+    ><p>
+      「{{ tree.path(remove.id) }}」及其 {{ tree.descendants(remove.id).length - 1 }} 个子分类、{{
+        tree.count(remove.id)
+      }}
+      本书将转移。书籍和文件不会被删除。
+    </p>
     <label
       >目标分类<select v-model="target">
         <option value="">待分类</option>
         <option
-          v-for="c in categories.filter((c) => !descendants(categories, remove!.id).includes(c.id))"
+          v-for="c in categories.filter((c) => !removingSubtree.has(c.id))"
           :key="c.id"
           :value="c.id"
         >
-          {{ c.name }}
+          {{ tree.path(c.id) }}
         </option>
       </select></label
     ><template #footer

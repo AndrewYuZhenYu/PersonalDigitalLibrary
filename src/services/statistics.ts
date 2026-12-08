@@ -1,5 +1,6 @@
 import type { Book, Edition, LibraryFile, Location, Category, Device } from '../models/types';
 import { active } from '../utils/core';
+import { categoryIndex } from './categories';
 export const sizeBins = [
   { label: '< 1 MB', max: 1 },
   { label: '1–10 MB', max: 10 },
@@ -54,6 +55,8 @@ export function statistics(
     };
   });
   const copies = new Map<string, number>();
+  const tree = categoryIndex(categories, bs);
+  const roots = tree.children.get(null) || [];
   for (const l of locs) copies.set(l.fileId, (copies.get(l.fileId) || 0) + 1);
   return {
     books: bs.length,
@@ -74,13 +77,10 @@ export function statistics(
       name,
       value: fs.filter((f) => f.format === name).reduce((n, f) => n + f.size, 0),
     })),
-    categories: count(
-      bs.map(
-        (b) =>
-          categories.find((c) => c.id === (b.primaryCategoryId || b.categoryIds[0]))?.name ||
-          '待分类',
-      ),
-    ),
+    categories: [
+      ...roots.map((c) => ({ name: c.name, value: tree.count(c.id) })),
+      { name: '待分类', value: bs.filter((b) => !b.categoryIds.length).length },
+    ].sort((a, b) => b.value - a.value),
     reading: count(bs.map((b) => b.status)),
     platformDistribution: count(links.map((l) => l.provider)),
     deviceBytes: active(devices).map((d) => ({

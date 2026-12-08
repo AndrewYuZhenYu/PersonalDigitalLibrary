@@ -8,7 +8,9 @@ import type {
   LibraryFile,
   ReadingList,
 } from '../models/types';
-import { active, entity, touch, safeUrl } from '../utils/core';
+import { active, entity, touch, safeUrl, deviceId } from '../utils/core';
+import { categoryIndex, validateBookCategories } from './categories';
+import { standardCategoryTemplate } from '../models/category-template';
 export async function audit(
   action: string,
   entityType: string,
@@ -38,9 +40,11 @@ export async function saveBook(book: Book, editionName?: string) {
       copy.progress = 100;
     }
   }
-  await db.transaction('rw', [db.books, db.editions, db.changes], async () => {
+  await db.transaction('rw', [db.books, db.editions, db.categories, db.changes], async () => {
+    Object.assign(copy, validateBookCategories(copy, await db.categories.toArray()));
     const before = await db.books.get(book.id);
-    await db.books.put(before ? touch(copy) : copy);
+    const saved = before ? touch({ ...copy, deviceId: deviceId() }) : copy;
+    await db.books.put(saved);
     if (!before)
       await db.editions.add({
         ...entity(),
@@ -52,7 +56,7 @@ export async function saveBook(book: Book, editionName?: string) {
         translators: book.translators,
         publishedAt: book.publishedAt,
       });
-    await audit(before ? '编辑书籍' : '添加书籍', 'book', book.id, before, copy);
+    await audit(before ? '编辑书籍' : '添加书籍', 'book', book.id, before, saved);
   });
 }
 export async function saveEdition(edition: Edition) {
@@ -183,58 +187,182 @@ export async function purgeBook(id: string) {
   );
 }
 export async function batchEdit(ids: string[], patch: Partial<Book>) {
-  await db.transaction('rw', [db.books, db.changes], async () => {
+  await db.transaction('rw', [db.books, db.categories, db.changes], async () => {
+    const categories = await db.categories.toArray();
     for (const id of ids) {
       const before = await db.books.get(id);
-      if (before && !before.deletedAt)
-        await db.books.put(touch({ ...before, ...patch, id: before.id }));
+      if (before && !before.deletedAt) {
+        const next = { ...before, ...patch, id: before.id };
+        if (patch.categoryIds && !Object.hasOwn(patch, 'primaryCategoryId'))
+          next.primaryCategoryId = undefined;
+        Object.assign(next, validateBookCategories(next, categories));
+        await db.books.put(touch({ ...next, deviceId: deviceId() }));
+      }
     }
     await audit('批量编辑', 'book', ids.join(','), undefined, patch);
   });
 }
-export function descendants(categories: Category[], id: string): string[] {
-  const found = new Set([id]);
-  let more = true;
-  while (more) {
-    more = false;
-    for (const c of categories)
-      if (c.parentId && found.has(c.parentId) && !found.has(c.id)) {
-        found.add(c.id);
-        more = true;
+export type BatchCategoryMode = 'primary' | 'replace' | 'add' | 'remove' | 'clear' | 'repair';
+export async function batchClassify(ids: string[], mode: BatchCategoryMode, categoryId = '') {
+  return db.transaction('rw', [db.books, db.categories, db.changes], async () => {
+    const categories = await db.categories.toArray();
+    if (!['clear', 'repair'].includes(mode) && !categoryIndex(categories).byId.has(categoryId))
+      throw new Error('请选择有效分类');
+    let updated = 0;
+    let skipped = 0;
+    for (const id of ids) {
+      const before = await db.books.get(id);
+      if (!before || before.deletedAt) continue;
+      const next = { ...before, categoryIds: [...before.categoryIds] };
+      if (mode === 'primary') {
+        next.categoryIds = [...new Set([...next.categoryIds, categoryId])];
+        next.primaryCategoryId = categoryId;
+      } else if (mode === 'replace') {
+        next.categoryIds = [categoryId];
+        next.primaryCategoryId = categoryId;
+      } else if (mode === 'add') {
+        if (!next.primaryCategoryId) {
+          skipped++;
+          continue;
+        }
+        next.categoryIds = [...new Set([...next.categoryIds, categoryId])];
+      } else if (mode === 'remove') {
+        if (next.primaryCategoryId === categoryId) {
+          skipped++;
+          continue;
+        }
+        next.categoryIds = next.categoryIds.filter((x) => x !== categoryId);
+      } else if (mode === 'clear') {
+        next.categoryIds = [];
+        next.primaryCategoryId = undefined;
+      } else if (mode === 'repair') {
+        if (next.primaryCategoryId || next.categoryIds.length !== 1) {
+          skipped++;
+          continue;
+        }
+        next.primaryCategoryId = next.categoryIds[0];
       }
-  }
-  return [...found];
+      Object.assign(next, validateBookCategories(next, categories));
+      if (
+        JSON.stringify([next.categoryIds, next.primaryCategoryId]) ===
+        JSON.stringify([before.categoryIds, before.primaryCategoryId])
+      )
+        continue;
+      await db.books.put(touch({ ...next, deviceId: deviceId() }));
+      updated++;
+    }
+    await audit('批量分类', 'book', ids.join(','), undefined, {
+      mode,
+      categoryId,
+      updated,
+      skipped,
+    });
+    return { updated, skipped };
+  });
+}
+export function descendants(categories: Category[], id: string): string[] {
+  return categoryIndex(categories).descendants(id);
 }
 export async function saveCategory(category: Category) {
   const all = active(await db.categories.toArray());
   if (!category.name.trim()) throw new Error('请输入分类名');
+  if (category.parentId && !all.some((c) => c.id === category.parentId))
+    throw new Error('父分类不存在');
+  if (
+    all.some(
+      (c) =>
+        c.id !== category.id &&
+        c.parentId === category.parentId &&
+        c.name.trim() === category.name.trim(),
+    )
+  )
+    throw new Error('同级分类名称已存在');
   if (category.parentId && descendants(all, category.id).includes(category.parentId))
     throw new Error('不能将分类移到自身或子分类中');
   await db.transaction('rw', [db.categories, db.changes], async () => {
-    await db.categories.put(touch(category));
-    await audit('保存分类', 'category', category.id, undefined, category);
+    const before = await db.categories.get(category.id);
+    const saved = before ? touch({ ...category, deviceId: deviceId() }) : category;
+    await db.categories.put(saved);
+    await audit('保存分类', 'category', category.id, before, saved);
+  });
+}
+export async function installStandardCategories() {
+  return db.transaction('rw', [db.categories, db.changes], async () => {
+    const all = active(await db.categories.toArray());
+    let added = 0;
+    for (const [order, group] of standardCategoryTemplate.entries()) {
+      let root = all.find((c) => c.parentId === null && c.name === group.name);
+      if (!root) {
+        root = {
+          ...entity(),
+          name: group.name,
+          parentId: null,
+          color: '#587a8b',
+          icon: 'Folder',
+          order,
+        };
+        await db.categories.add(root);
+        await audit('新增标准分类', 'category', root.id, undefined, root);
+        all.push(root);
+        added++;
+      }
+      for (const [childOrder, name] of group.children.entries()) {
+        if (all.some((c) => c.parentId === root.id && c.name === name)) continue;
+        const child: Category = {
+          ...entity(),
+          name,
+          parentId: root.id,
+          color: root.color,
+          icon: 'Folder',
+          order: childOrder,
+        };
+        await db.categories.add(child);
+        await audit('新增标准分类', 'category', child.id, undefined, child);
+        all.push(child);
+        added++;
+      }
+    }
+    return added;
   });
 }
 export async function removeCategory(id: string, target: string | null, merge = false) {
   const all = await db.categories.toArray();
   const ids = descendants(all, id);
+  if (!ids.length) throw new Error('分类不存在');
   if (target && ids.includes(target)) throw new Error('目标分类不能是自身或子分类');
+  if (target && !all.some((c) => c.id === target && !c.deletedAt))
+    throw new Error('目标分类不存在');
   await db.transaction('rw', [db.categories, db.books, db.changes], async () => {
-    await db.books.toCollection().modify((b) => {
-      if (b.categoryIds.some((x) => ids.includes(x))) {
-        b.categoryIds = [
+    const removed = new Set(ids);
+    for (const b of await db.books.toArray()) {
+      if (
+        b.categoryIds.some((x) => removed.has(x)) ||
+        (b.primaryCategoryId && removed.has(b.primaryCategoryId))
+      ) {
+        const categoryIds = [
           ...new Set([
-            ...b.categoryIds.filter((x) => !ids.includes(x)),
+            ...b.categoryIds.filter((x) => !removed.has(x)),
             ...(target ? [target] : []),
           ]),
         ];
-        if (b.primaryCategoryId && ids.includes(b.primaryCategoryId))
-          b.primaryCategoryId = target || undefined;
-        b.updatedAt = Date.now();
-        b.revision++;
+        const primaryCategoryId =
+          b.primaryCategoryId && removed.has(b.primaryCategoryId)
+            ? target || (categoryIds.length === 1 ? categoryIds[0] : undefined)
+            : b.primaryCategoryId || (categoryIds.length === 1 ? categoryIds[0] : undefined);
+        const updated = touch({ ...b, categoryIds, primaryCategoryId, deviceId: deviceId() });
+        await db.books.put(updated);
+        await audit('分类迁移', 'book', b.id, b, updated);
       }
-    });
-    for (const categoryId of ids) await db.categories.update(categoryId, { deletedAt: Date.now() });
+    }
+    for (const categoryId of ids) {
+      const category = await db.categories.get(categoryId);
+      if (category)
+        await db.categories.put({
+          ...touch(category),
+          deviceId: deviceId(),
+          deletedAt: Date.now(),
+        });
+    }
     await audit(merge ? '合并分类' : '删除分类', 'category', id, undefined, { target, ids });
   });
 }
@@ -249,11 +377,17 @@ export async function mergeBooks(sourceId: string, targetId: string) {
       if (!s || !t || s.deletedAt || t.deletedAt) throw new Error('书籍不存在');
       await db.editions.where('bookId').equals(sourceId).modify({ bookId: targetId });
       await db.files.where('bookId').equals(sourceId).modify({ bookId: targetId });
+      const combinedCategories = [...new Set([...t.categoryIds, ...s.categoryIds])];
       await db.books.put(
         touch({
           ...t,
+          deviceId: deviceId(),
           tags: [...new Set([...t.tags, ...s.tags])],
-          categoryIds: [...new Set([...t.categoryIds, ...s.categoryIds])],
+          categoryIds: combinedCategories,
+          primaryCategoryId:
+            [t.primaryCategoryId, s.primaryCategoryId].find(
+              (id) => id && combinedCategories.includes(id),
+            ) || (combinedCategories.length === 1 ? combinedCategories[0] : undefined),
         }),
       );
       await db.books.put({ ...touch(s), deletedAt: Date.now() });

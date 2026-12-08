@@ -12,6 +12,7 @@ import BookCover from '../components/books/BookCover.vue';
 const store = useLibrary(),
   ui = useUI(),
   router = useRouter();
+const brandIcon = `${import.meta.env.BASE_URL}icons/brand-128.png`;
 const recent = computed(() =>
   store.books
     .filter((b) => !b.deletedAt)
@@ -56,7 +57,7 @@ function random() {
         <span>知识<br />与秩序</span><i />
       </div>
       <div class="art-book b3">
-        <Icon name="BookOpen" :size="37" /><span>THE<br />COLLECTION</span>
+        <img :src="brandIcon" alt="" width="37" height="37" /><span>THE<br />COLLECTION</span>
       </div>
       <div class="art-base" />
     </div>

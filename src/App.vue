@@ -19,10 +19,9 @@ const store = useLibrary(),
   route = useRoute(),
   router = useRouter();
 const search = ref<HTMLInputElement>();
+const brandIcon = `${import.meta.env.BASE_URL}icons/brand-128.png`;
 const updateAvailable = ref(false);
-const roots = computed(() =>
-  store.categories.filter((c) => !c.deletedAt && !c.parentId).sort((a, b) => a.order - b.order),
-);
+const roots = computed(() => store.categoryTree.children.get(null) || []);
 const navigation = [
   { to: '/', label: '书库总览', icon: 'LayoutDashboard' },
   { to: '/library', label: '全部书籍', icon: 'Library' },
@@ -108,10 +107,10 @@ onBeforeUnmount(() => {
       @click="ui.mobileNav = false"
     />
     <aside class="sidebar">
-      <RouterLink class="brand" to="/"
-        ><div class="brand-icon"><Icon name="BookOpen" :size="24" /></div>
+      <RouterLink class="brand" to="/" aria-label="藏书库 · 个人数字图书馆"
+        ><div class="brand-icon"><img :src="brandIcon" alt="" width="44" height="44" /></div>
         <div class="brand-copy">
-          <strong>藏书室<span>PERSONAL LIBRARY</span></strong>
+          <strong>藏书库<span>PERSONAL LIBRARY</span></strong>
         </div></RouterLink
       >
       <nav aria-label="主要导航">
@@ -228,7 +227,9 @@ onBeforeUnmount(() => {
             @click="ui.prefs.theme = ui.prefs.theme === 'dark' ? 'light' : 'dark'"
           >
             <Icon :name="ui.prefs.theme === 'dark' ? 'Sun' : 'Moon'" /></button
-          ><RouterLink class="avatar" to="/settings" title="书库设置">藏</RouterLink>
+          ><RouterLink class="avatar" to="/settings" title="书库设置" aria-label="书库设置"
+            ><img :src="brandIcon" alt="" width="27" height="27"
+          /></RouterLink>
         </div>
       </header>
       <div v-if="updateAvailable" class="update-banner">

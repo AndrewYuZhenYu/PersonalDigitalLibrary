@@ -6,7 +6,7 @@ import { useUI } from '../stores/ui';
 import type { Book, ReadStatus } from '../models/types';
 import { readLabels } from '../models/types';
 import { db } from '../database/db';
-import { descendants, batchEdit, trashBook } from '../services/library';
+import { batchEdit, batchClassify, trashBook } from '../services/library';
 import { exportCatalogue } from '../services/export';
 import { formatBytes, splitTerms } from '../utils/core';
 import Icon from '../components/common/Icon.vue';
@@ -15,6 +15,7 @@ import VirtualWindow from '../components/common/VirtualWindow.vue';
 import BookCover from '../components/books/BookCover.vue';
 import Highlight from '../components/common/Highlight.vue';
 import Modal from '../components/common/Modal.vue';
+import CategoryCascade from '../components/categories/CategoryCascade.vue';
 const browserStorage = localStorage,
   viewportWidth = window.innerWidth,
   viewportHeight = window.innerHeight;
@@ -34,6 +35,9 @@ const selected = ref(new Set<string>()),
   showColumns = ref(false),
   batch = ref(false),
   batchCategory = ref(''),
+  batchCategoryMode = ref<'none' | 'primary' | 'replace' | 'add' | 'remove' | 'clear' | 'repair'>(
+    'none',
+  ),
   batchTags = ref(''),
   batchStatus = ref<ReadStatus | ' '>(' '),
   context = ref<{ x: number; y: number; book: Book }>(),
@@ -50,22 +54,11 @@ const categoryFilter = computed({
     });
   },
 });
-const categoryOptions = computed(() => {
-  const active = store.categories.filter((c) => !c.deletedAt);
-  const byId = new Map(active.map((c) => [c.id, c]));
-  return active
-    .map((c) => {
-      const names = [c.name];
-      let parent = c.parentId;
-      while (parent && byId.has(parent)) {
-        const category = byId.get(parent)!;
-        names.unshift(category.name);
-        parent = category.parentId;
-      }
-      return { id: c.id, label: names.join(' / ') };
-    })
-    .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN-u-co-pinyin'));
-});
+const categoryOptions = computed(() =>
+  [...store.categoryTree.byId.values()]
+    .map((c) => ({ id: c.id, label: store.categoryTree.path(c.id) }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN-u-co-pinyin')),
+);
 const tagOptions = computed(() =>
   [...new Set(store.books.filter((b) => !b.deletedAt).flatMap((b) => b.tags))].sort((a, b) =>
     a.localeCompare(b, 'zh-CN-u-co-pinyin'),
@@ -137,7 +130,7 @@ const filtered = computed(() => {
   if (categoryFilter.value === '__uncategorized__') {
     bs = bs.filter((b) => !b.categoryIds.length);
   } else if (categoryFilter.value) {
-    const ids = new Set(descendants(store.categories, categoryFilter.value));
+    const ids = new Set(store.categoryTree.descendants(categoryFilter.value));
     bs = bs.filter((b) => b.categoryIds.some((id) => ids.has(id)));
   }
   if (route.query.list) {
@@ -197,16 +190,19 @@ const title = computed(() =>
               : '全部书籍',
 );
 const groupRows = computed(() => {
-  const groups = new Map<string, Book[]>();
+  const groups = new Map<string, { label: string; books: Book[] }>();
   for (const b of filtered.value) {
-    const name =
-      store.categories.find((c) => c.id === (b.primaryCategoryId || b.categoryIds[0]))?.name ||
-      '待分类';
-    groups.set(name, [...(groups.get(name) || []), b]);
+    const primary =
+      b.primaryCategoryId || (b.categoryIds.length === 1 ? b.categoryIds[0] : undefined);
+    const root = primary ? store.categoryTree.root(primary) : undefined;
+    const key = root?.id || '__uncategorized__';
+    const group = groups.get(key) || { label: root?.name || '待分类', books: [] };
+    group.books.push(b);
+    groups.set(key, group);
   }
-  return [...groups].flatMap(([name, books]) => [
-    { group: name, count: books.length, book: undefined as Book | undefined },
-    ...books.map((book) => ({ group: '', count: 0, book })),
+  return [...groups].flatMap(([, group]) => [
+    { group: group.label, count: group.books.length, book: undefined as Book | undefined },
+    ...group.books.map((book) => ({ group: '', count: 0, book })),
   ]);
 });
 function workerInit() {
@@ -296,14 +292,15 @@ async function favorite(b: Book) {
 async function batchSubmit() {
   const patch: Partial<Book> = {};
   if (batchStatus.value !== ' ') patch.status = batchStatus.value;
-  if (batchCategory.value) {
-    patch.categoryIds = [batchCategory.value];
-    patch.primaryCategoryId = batchCategory.value;
-  }
   if (batchTags.value) patch.tags = splitTerms(batchTags.value);
-  await batchEdit([...selected.value], patch);
+  let skipped = 0;
+  if (batchCategoryMode.value !== 'none')
+    skipped = (
+      await batchClassify([...selected.value], batchCategoryMode.value, batchCategory.value)
+    ).skipped;
+  if (Object.keys(patch).length) await batchEdit([...selected.value], patch);
   batch.value = false;
-  ui.notify('批量修改已保存');
+  ui.notify(skipped ? `批量修改已保存，${skipped} 本未满足分类操作条件` : '批量修改已保存');
 }
 async function removeSelected() {
   if (
@@ -326,10 +323,14 @@ function cell(b: Book, key: string) {
     case 'size':
       return formatBytes(size(b));
     case 'category':
-      return (
-        b.categoryIds.map((id) => store.categories.find((c) => c.id === id)?.name).join(' / ') ||
-        '待分类'
-      );
+      return b.primaryCategoryId
+        ? `主：${store.categoryTree.path(b.primaryCategoryId)}${b.categoryIds
+            .filter((id) => id !== b.primaryCategoryId)
+            .map((id) => ` · 辅：${store.categoryTree.path(id)}`)
+            .join('')}`
+        : b.categoryIds.length
+          ? `主分类待确认：${b.categoryIds.map((id) => store.categoryTree.path(id)).join('；')}`
+          : '待分类';
     case 'tags':
       return b.tags.join('、') || '—';
     case 'edition':
@@ -770,17 +771,24 @@ function resize(e: PointerEvent, key: string) {
           <option v-for="(n, k) in readLabels" :key="k" :value="k">{{ n }}</option>
         </select></label
       ><label
-        >移动到分类（替换分类）<select v-model="batchCategory">
-          <option value="">保持原样</option>
-          <option
-            v-for="c in store.categories.filter((c) => !c.deletedAt)"
-            :key="c.id"
-            :value="c.id"
-          >
-            {{ c.name }}
-          </option>
+        >分类操作<select v-model="batchCategoryMode">
+          <option value="none">保持原样</option>
+          <option value="primary">设置主分类</option>
+          <option value="replace">替换所有分类</option>
+          <option value="add">增加辅助分类</option>
+          <option value="remove">移除辅助分类</option>
+          <option value="clear">清空分类</option>
+          <option value="repair">修复缺失主分类（仅单分类）</option>
         </select></label
-      ><label>替换标签（逗号分隔）<input v-model="batchTags" /></label>
+      >
+      <CategoryCascade
+        v-if="['primary', 'replace', 'add', 'remove'].includes(batchCategoryMode)"
+        :categories="store.categories"
+        :model-value="batchCategory"
+        label="目标分类"
+        @update:model-value="batchCategory = $event || ''"
+      />
+      <label>替换标签（逗号分隔）<input v-model="batchTags" /></label>
     </form>
     <template #footer
       ><button class="button primary" type="submit" form="batch-form">

@@ -12,7 +12,9 @@ function offlineShell(): Plugin {
           './',
           './index.html',
           './manifest.webmanifest',
-          './icon.svg',
+          './icons/brand-64.png',
+          './icons/brand-128.png',
+          './icons/icon-180.png',
           './icons/icon-192.png',
           './icons/icon-512.png',
           ...Object.keys(bundle)

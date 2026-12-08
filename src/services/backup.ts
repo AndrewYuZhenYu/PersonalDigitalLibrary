@@ -1,7 +1,8 @@
 import JSZip from 'jszip';
 import { db } from '../database/db';
 import { backupTables, type Backup, type BackupTable } from '../models/types';
-import { safeUrl, download } from '../utils/core';
+import { safeUrl, download, touch, deviceId, entity } from '../utils/core';
+import { categoryIndex, validateBookCategories } from './categories';
 function isSyncSetting(key: string) {
   return (
     key === 'firebaseBoundAccount' ||
@@ -50,6 +51,8 @@ export function validateBackup(value: unknown): Backup {
   const editions = new Map(b.data.editions.map((x) => [x.id, x]));
   const fileIds = new Set(b.data.files.map((x) => x.id));
   const catIds = new Set(b.data.categories.map((x) => x.id));
+  const categoryTree = categoryIndex(b.data.categories);
+  if (categoryTree.issues.length) throw new Error(categoryTree.issues.join('；'));
   const hashes = new Set();
   for (const book of b.data.books)
     if (
@@ -64,6 +67,20 @@ export function validateBackup(value: unknown): Backup {
       book.progress > 100
     )
       throw new Error('书籍字段无效');
+  const categoryProblems: string[] = [];
+  for (const book of b.data.books)
+    try {
+      const fixed = validateBookCategories(book, b.data.categories);
+      book.categoryIds = fixed.categoryIds;
+      if (!book.primaryCategoryId && fixed.primaryCategoryId)
+        book.primaryCategoryId = fixed.primaryCategoryId;
+    } catch (error) {
+      categoryProblems.push(`「${book.title}」：${String(error)}`);
+    }
+  if (categoryProblems.length)
+    throw new Error(
+      `有 ${categoryProblems.length} 本书分类引用无效：${categoryProblems.slice(0, 20).join('；')}`,
+    );
   for (const e of editions.values())
     if (!bookIds.has(e.bookId) || typeof e.name !== 'string')
       throw new Error('版本引用了不存在的书籍');
@@ -96,6 +113,153 @@ export function validateBackup(value: unknown): Backup {
     }
   }
   return b;
+}
+export const metadataFields = [
+  'authors',
+  'translators',
+  'editors',
+  'categoryIds',
+  'tags',
+  'publisher',
+  'publishedAt',
+  'isbn10',
+  'isbn13',
+  'language',
+  'description',
+] as const;
+export type MetadataField = (typeof metadataFields)[number];
+const hasMetadataValue = (value: unknown) =>
+  Array.isArray(value)
+    ? value.length > 0
+    : typeof value === 'string'
+      ? value.trim().length > 0
+      : value !== null && value !== undefined;
+export interface MetadataPreview {
+  addedCategories: number;
+  changedCategories: number;
+  changedPrimary: number;
+  filledAuthors: number;
+  unmatched: number;
+  conflicts: number;
+  needsReview: number;
+  updatedBooks: number;
+  reviewBooks: string[];
+  unmatchedBooks: string[];
+}
+export async function previewMetadataImport(
+  input: unknown,
+  fields: MetadataField[],
+): Promise<MetadataPreview> {
+  const backup = validateBackup(JSON.parse(JSON.stringify(input)));
+  const localBooks = new Map((await db.books.toArray()).map((b) => [b.id, b]));
+  const localCategories = new Map((await db.categories.toArray()).map((c) => [c.id, c]));
+  const incomingCategories = backup.data.categories.filter((c) => !c.deletedAt);
+  const preview: MetadataPreview = {
+    addedCategories: incomingCategories.filter((c) => !localCategories.has(c.id)).length,
+    changedCategories: 0,
+    changedPrimary: 0,
+    filledAuthors: 0,
+    unmatched: 0,
+    conflicts: 0,
+    needsReview: 0,
+    updatedBooks: 0,
+    reviewBooks: [],
+    unmatchedBooks: [],
+  };
+  for (const category of incomingCategories) {
+    const local = localCategories.get(category.id);
+    if (local && JSON.stringify(local) !== JSON.stringify(category)) preview.conflicts++;
+  }
+  for (const incoming of backup.data.books) {
+    const local = localBooks.get(incoming.id);
+    if (!local) {
+      preview.unmatched++;
+      preview.unmatchedBooks.push(`「${incoming.title}」(${incoming.id})`);
+      continue;
+    }
+    if (
+      fields.includes('categoryIds') &&
+      !incoming.primaryCategoryId &&
+      incoming.categoryIds.length > 1
+    ) {
+      preview.needsReview++;
+      preview.reviewBooks.push(`「${incoming.title}」(${incoming.id})`);
+    }
+    let changed = false;
+    if (
+      fields.includes('categoryIds') &&
+      incoming.categoryIds.length &&
+      local.primaryCategoryId !== incoming.primaryCategoryId
+    ) {
+      preview.changedPrimary++;
+      changed = true;
+    }
+    for (const field of fields) {
+      if (!hasMetadataValue(incoming[field])) continue;
+      if (JSON.stringify(local[field]) === JSON.stringify(incoming[field])) continue;
+      changed = true;
+      if (field === 'categoryIds') {
+        preview.changedCategories++;
+      }
+      if (field === 'authors' && !local.authors.length && incoming.authors.length)
+        preview.filledAuthors++;
+      if (local[field] && (Array.isArray(local[field]) ? local[field].length : true))
+        preview.conflicts++;
+    }
+    if (changed) preview.updatedBooks++;
+  }
+  return preview;
+}
+export async function importMetadata(input: unknown, fields: MetadataField[]) {
+  const backup = validateBackup(JSON.parse(JSON.stringify(input)));
+  if (!fields.length) throw new Error('请选择要更新的书目字段');
+  const preview = await previewMetadataImport(backup, fields);
+  if (fields.includes('categoryIds') && preview.needsReview)
+    throw new Error(
+      `有 ${preview.needsReview} 本书缺少主分类，请先确认：${preview.reviewBooks.slice(0, 20).join('；')}`,
+    );
+  await snapshot('书目元数据导入前快照');
+  await db.transaction('rw', [db.books, db.categories, db.changes], async () => {
+    for (const category of backup.data.categories.filter((c) => !c.deletedAt))
+      if (!(await db.categories.get(category.id))) {
+        await db.categories.add({ ...category, deviceId: deviceId() });
+        await db.changes.add({
+          ...entity(),
+          action: '导入分类',
+          entityType: 'category',
+          entityId: category.id,
+          after: category,
+        });
+      }
+    const categories = await db.categories.toArray();
+    const tree = categoryIndex(categories);
+    if (tree.issues.length) throw new Error(tree.issues.join('；'));
+    for (const incoming of backup.data.books) {
+      const local = await db.books.get(incoming.id);
+      if (!local || local.deletedAt) continue;
+      const next = { ...local };
+      for (const field of fields)
+        if (hasMetadataValue(incoming[field]))
+          (next as any)[field] = structuredClone(incoming[field]);
+      if (fields.includes('categoryIds') && incoming.categoryIds.length)
+        next.primaryCategoryId = incoming.primaryCategoryId;
+      Object.assign(next, validateBookCategories(next, categories));
+      if (fields.includes('categoryIds') && next.categoryIds.length > 1 && !next.primaryCategoryId)
+        throw new Error(`「${next.title}」有多个分类但无主分类，请先确认`);
+      if (JSON.stringify(next) === JSON.stringify(local)) continue;
+      const updated = touch({ ...next, deviceId: deviceId() });
+      await db.books.put(updated);
+      await db.changes.add({
+        ...entity(),
+        action: '导入书目元数据',
+        entityType: 'book',
+        entityId: local.id,
+        before: local,
+        after: updated,
+      });
+    }
+  });
+  return preview;
 }
 export interface ImportPreview {
   table: BackupTable;
@@ -188,12 +352,12 @@ export async function exportBackup(zip = false) {
     for (const c of await db.covers.toArray()) archive.file(`covers/${c.id}`, c.blob);
     download(
       await archive.generateAsync({ type: 'blob' }),
-      `藏书室-${new Date().toISOString().slice(0, 10)}.zip`,
+      `藏书库-${new Date().toISOString().slice(0, 10)}.zip`,
     );
   } else
     download(
       JSON.stringify(backup, null, 2),
-      `藏书室-${new Date().toISOString().slice(0, 10)}.json`,
+      `藏书库-${new Date().toISOString().slice(0, 10)}.json`,
     );
   await db.settings.put({ key: 'lastBackup', value: Date.now() });
 }

@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { db } from '../../database/db';
 import type { Book } from '../../models/types';
 import { readLabels } from '../../models/types';
 import { newBook, splitTerms } from '../../utils/core';
 import { saveBook } from '../../services/library';
+import { categoryIndex } from '../../services/categories';
 import { useLibrary } from '../../stores/library';
 import { useUI } from '../../stores/ui';
 import Modal from '../common/Modal.vue';
+import CategoryCascade from '../categories/CategoryCascade.vue';
 const props = defineProps<{ id: string }>();
 const emit = defineEmits<{ close: [] }>();
 const store = useLibrary(),
@@ -20,11 +22,40 @@ const authors = ref(''),
 const saving = ref(false);
 const cover = ref<File>();
 const editionName = ref('默认版本');
+const categorySearch = ref('');
+const auxiliaryChoice = ref('');
+const categories = computed(() => categoryIndex(store.categories));
+const auxiliaryIds = computed(() =>
+  book.value.categoryIds.filter((id) => id !== book.value.primaryCategoryId),
+);
+const auxiliaryOptions = computed(() =>
+  [...categories.value.byId.values()]
+    .filter((c) => !book.value.categoryIds.includes(c.id))
+    .map((c) => ({ id: c.id, path: categories.value.path(c.id) }))
+    .filter((c) => c.path.toLocaleLowerCase().includes(categorySearch.value.toLocaleLowerCase()))
+    .sort((a, b) => a.path.localeCompare(b.path, 'zh-CN-u-co-pinyin'))
+    .slice(0, 80),
+);
+function setPrimary(id?: string) {
+  const previous = book.value.primaryCategoryId;
+  book.value.categoryIds = book.value.categoryIds.filter((x) => x !== previous && x !== id);
+  if (id) book.value.categoryIds.unshift(id);
+  book.value.primaryCategoryId = id;
+}
+function addAuxiliary() {
+  if (auxiliaryChoice.value && !book.value.categoryIds.includes(auxiliaryChoice.value))
+    book.value.categoryIds.push(auxiliaryChoice.value);
+  auxiliaryChoice.value = '';
+}
 onMounted(async () => {
   if (props.id) {
     const b = await db.books.get(props.id);
     if (b) {
-      book.value = b;
+      book.value = {
+        ...b,
+        primaryCategoryId:
+          b.primaryCategoryId || (b.categoryIds.length === 1 ? b.categoryIds[0] : undefined),
+      };
       authors.value = b.authors.join('、').replaceAll('、', ', ');
       tags.value = b.tags.join(', ');
       translators.value = b.translators.join(', ');
@@ -42,6 +73,8 @@ async function submit() {
       translators: splitTerms(translators.value),
       editors: splitTerms(editors.value),
     };
+    if (b.categoryIds.length > 1 && !b.primaryCategoryId)
+      throw new Error('这本书有多个分类，请先确认主分类');
     if (cover.value) {
       if (
         cover.value.size > 5 * 1024 * 1024 ||
@@ -83,29 +116,40 @@ async function submit() {
       ><label>语言<input v-model="book.language" placeholder="zh / en" /></label
       ><label>ISBN-13<input v-model="book.isbn13" maxlength="17" /></label
       ><label>ISBN-10<input v-model="book.isbn10" maxlength="13" /></label
-      ><label v-if="!id">初始版本名称<input v-model="editionName" /></label
-      ><label
-        >分类（可多选）<select v-model="book.categoryIds" multiple size="3">
-          <option
-            v-for="c in store.categories.filter((c) => !c.deletedAt)"
-            :key="c.id"
-            :value="c.id"
-          >
-            {{ c.name }}
-          </option>
-        </select></label
-      ><label
-        >主分类<select v-model="book.primaryCategoryId">
-          <option :value="undefined">未指定</option>
-          <option
-            v-for="c in store.categories.filter((c) => book.categoryIds.includes(c.id))"
-            :key="c.id"
-            :value="c.id"
-          >
-            {{ c.name }}
-          </option>
-        </select></label
-      ><label class="span-2"
+      ><label v-if="!id">初始版本名称<input v-model="editionName" /></label>
+      <div class="span-2 category-editor">
+        <CategoryCascade
+          :categories="store.categories"
+          :model-value="book.primaryCategoryId"
+          @update:model-value="setPrimary"
+        />
+        <div class="category-auxiliary">
+          <span class="muted small">辅助分类</span>
+          <div class="tag-list">
+            <span v-for="id in auxiliaryIds" :key="id" class="tag">
+              {{ categories.path(id) }}
+              <button
+                type="button"
+                :aria-label="`移除辅助分类 ${categories.path(id)}`"
+                @click="book.categoryIds = book.categoryIds.filter((x) => x !== id)"
+              >
+                ×
+              </button>
+            </span>
+          </div>
+          <div class="category-auxiliary-add">
+            <input v-model="categorySearch" aria-label="搜索辅助分类" placeholder="搜索分类路径" />
+            <select v-model="auxiliaryChoice" aria-label="选择辅助分类">
+              <option value="">选择辅助分类</option>
+              <option v-for="c in auxiliaryOptions" :key="c.id" :value="c.id">{{ c.path }}</option>
+            </select>
+            <button class="button" type="button" :disabled="!auxiliaryChoice" @click="addAuxiliary">
+              添加
+            </button>
+          </div>
+        </div>
+      </div>
+      <label class="span-2"
         >标签<input v-model="tags" placeholder="用逗号分隔，例如：经典教材、人工智能" /></label
       ><label
         >阅读状态<select v-model="book.status">

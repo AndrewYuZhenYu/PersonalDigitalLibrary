@@ -3,8 +3,8 @@ import { ref, watch, onBeforeUnmount } from 'vue';
 import { liveQuery } from 'dexie';
 import { db } from '../../database/db';
 import type { Book } from '../../models/types';
-import Icon from '../common/Icon.vue';
 const props = defineProps<{ book: Book; small?: boolean }>();
+const brandIcon = `${import.meta.env.BASE_URL}icons/brand-128.png`;
 const url = ref('');
 let version = 0;
 watch(
@@ -43,8 +43,9 @@ function color() {
       ><div class="cover-spine" />
       <span class="cover-series">私人藏书 · KNOWLEDGE SERIES</span><strong>{{ book.title }}</strong
       ><span class="cover-author">{{ book.authors.join(' / ') || '作者待登记' }}</span
-      ><Icon name="BookOpen" :size="small ? 16 : 24" /><span class="cover-footer"
-        >PERSONAL LIBRARY</span
+      ><img class="cover-mark" :src="brandIcon" alt="" width="24" height="24" loading="lazy" /><span
+        class="cover-footer"
+        >藏书库 · PERSONAL LIBRARY</span
       ></template
     >
   </div>

@@ -11,14 +11,8 @@ const props = withDefaults(defineProps<{ category: Category; depth?: number; fil
 const store = useLibrary();
 const route = useRoute();
 const expanded = ref(false);
-const children = computed(() =>
-  store.categories
-    .filter((c) => !c.deletedAt && c.parentId === props.category.id)
-    .sort((a, b) => a.order - b.order),
-);
-const count = computed(
-  () => store.books.filter((b) => !b.deletedAt && b.categoryIds.includes(props.category.id)).length,
-);
+const children = computed(() => store.categoryTree.children.get(props.category.id) || []);
+const count = computed(() => store.categoryTree.count(props.category.id));
 </script>
 <template>
   <div>
@@ -28,16 +22,14 @@ const count = computed(
       :style="{ paddingLeft: 12 + depth * 15 + 'px' }"
     >
       <button
+        v-if="children.length"
         class="tree-toggle"
         :aria-label="(expanded ? '收起' : '展开') + category.name"
         @click="expanded = !expanded"
       >
-        <Icon
-          v-if="children.length"
-          :name="expanded ? 'ChevronDown' : 'ChevronRight'"
-          :size="12"
-        /></button
-      ><RouterLink :to="{ path: '/library', query: { category: category.id } }"
+        <Icon :name="expanded ? 'ChevronDown' : 'ChevronRight'" :size="12" /></button
+      ><span v-else class="tree-toggle" aria-hidden="true" />
+      <RouterLink :to="{ path: '/library', query: { category: category.id } }"
         ><Icon :name="expanded ? 'FolderOpen' : 'Folder'" :size="16" /><span>{{
           category.name
         }}</span

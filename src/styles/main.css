@@ -306,12 +306,18 @@ svg {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 39px;
-  height: 43px;
-  border: 1px solid #8b9a8844;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 1px solid #d9bc7833;
   border-radius: 8px;
-  color: #ddcba4;
   background: #ffffff06;
+}
+.brand-icon img {
+  display: block;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
 }
 .brand-copy strong {
   font-family: 'Songti SC', 'STSong', 'SimSun', serif;
@@ -581,10 +587,14 @@ svg {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: #ede8dc;
-  color: #82724f;
-  font-size: 0.86rem;
-  font-family: serif;
+  background: #183747;
+  border: 1px solid #d9bc7833;
+}
+.avatar img {
+  display: block;
+  width: 27px;
+  height: 27px;
+  object-fit: contain;
 }
 .page {
   padding: 36px 38px 26px;
@@ -1601,6 +1611,49 @@ code {
   line-height: 1.25;
   white-space: nowrap;
 }
+.category-editor {
+  display: grid;
+  gap: 14px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.category-cascade,
+.category-auxiliary {
+  display: grid;
+  gap: 8px;
+}
+.category-cascade-levels,
+.category-auxiliary-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.category-cascade-levels select,
+.category-auxiliary-add select,
+.category-auxiliary-add input {
+  width: auto;
+  min-width: 150px;
+  flex: 1 1 150px;
+}
+.category-auxiliary .tag button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  margin-left: 5px;
+}
+.category-path-label {
+  min-width: 0;
+  display: grid;
+}
+.category-path-label strong,
+.category-path-label small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .resource-row small {
   display: block;
   font-size: 0.71rem;
@@ -1696,8 +1749,12 @@ code {
   max-height: 30px;
   overflow: hidden;
 }
-.book-cover > svg {
-  opacity: 0.5;
+.book-cover img.cover-mark {
+  position: static;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
   margin-top: auto;
 }
 .cover-footer {
@@ -2406,8 +2463,7 @@ mark {
   border-color: #35645b;
 }
 [data-theme='dark'] .avatar {
-  background: #594f3b;
-  color: #d7ccaf;
+  background: #102632;
 }
 [data-theme='dark'] .sidebar {
   background: #102632;

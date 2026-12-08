@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useLibrary } from '../stores/library';
 import { useUI } from '../stores/ui';
 import type { Book, ReadStatus } from '../models/types';
@@ -20,14 +20,15 @@ const browserStorage = localStorage,
   viewportHeight = window.innerHeight;
 const store = useLibrary(),
   ui = useUI(),
-  route = useRoute();
+  route = useRoute(),
+  router = useRouter();
 const selected = ref(new Set<string>()),
   lastIndex = ref(-1),
   status = ref(''),
   format = ref(''),
   language = ref(''),
   rating = ref(0),
-  tags = ref(''),
+  tag = ref(''),
   direction = ref(-1),
   showFilters = ref(false),
   showColumns = ref(false),
@@ -40,6 +41,36 @@ const selected = ref(new Set<string>()),
   resultIds = ref<Set<string> | null>(null),
   searchError = ref('');
 const history = ref<string[]>(JSON.parse(localStorage.getItem('pdl-search-history') || '[]'));
+const categoryFilter = computed({
+  get: () => String(route.query.category || ''),
+  set: (value: string) => {
+    void router.replace({
+      path: '/library',
+      query: { ...route.query, category: value || undefined },
+    });
+  },
+});
+const categoryOptions = computed(() => {
+  const active = store.categories.filter((c) => !c.deletedAt);
+  const byId = new Map(active.map((c) => [c.id, c]));
+  return active
+    .map((c) => {
+      const names = [c.name];
+      let parent = c.parentId;
+      while (parent && byId.has(parent)) {
+        const category = byId.get(parent)!;
+        names.unshift(category.name);
+        parent = category.parentId;
+      }
+      return { id: c.id, label: names.join(' / ') };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN-u-co-pinyin'));
+});
+const tagOptions = computed(() =>
+  [...new Set(store.books.filter((b) => !b.deletedAt).flatMap((b) => b.tags))].sort((a, b) =>
+    a.localeCompare(b, 'zh-CN-u-co-pinyin'),
+  ),
+);
 let worker: Worker | undefined;
 let request = 0;
 let timer: ReturnType<typeof setTimeout>;
@@ -103,8 +134,10 @@ const filtered = computed(() => {
   if (route.query.filter === 'recent')
     bs = bs.filter((b) => b.createdAt > Date.now() - 30 * 86400000);
   if (route.query.filter === 'favorite') bs = bs.filter((b) => b.favorite);
-  if (route.query.category) {
-    const ids = new Set(descendants(store.categories, String(route.query.category)));
+  if (categoryFilter.value === '__uncategorized__') {
+    bs = bs.filter((b) => !b.categoryIds.length);
+  } else if (categoryFilter.value) {
+    const ids = new Set(descendants(store.categories, categoryFilter.value));
     bs = bs.filter((b) => b.categoryIds.some((id) => ids.has(id)));
   }
   if (route.query.list) {
@@ -116,7 +149,8 @@ const filtered = computed(() => {
   if (format.value) bs = bs.filter((b) => bookFiles(b).some((f) => f.format === format.value));
   if (language.value) bs = bs.filter((b) => b.language === language.value);
   if (rating.value) bs = bs.filter((b) => b.rating >= rating.value);
-  if (tags.value) bs = bs.filter((b) => b.tags.some((t) => t.includes(tags.value)));
+  if (tag.value === '__untagged__') bs = bs.filter((b) => !b.tags.length);
+  else if (tag.value) bs = bs.filter((b) => b.tags.includes(tag.value));
   const sort = ui.prefs.sort;
   const relevance = new Map([...(resultIds.value || [])].map((id, i) => [id, i]));
   return bs.sort((a, b) => {
@@ -154,11 +188,13 @@ const title = computed(() =>
       ? '我的收藏'
       : route.query.filter === 'recent'
         ? '最近添加'
-        : route.query.category
-          ? store.categories.find((c) => c.id === route.query.category)?.name || '分类馆藏'
-          : route.query.list
-            ? store.readingLists.find((l) => l.id === route.query.list)?.name || '我的书单'
-            : '全部书籍',
+        : categoryFilter.value === '__uncategorized__'
+          ? '待分类'
+          : route.query.category
+            ? store.categories.find((c) => c.id === route.query.category)?.name || '分类馆藏'
+            : route.query.list
+              ? store.readingLists.find((l) => l.id === route.query.list)?.name || '我的书单'
+              : '全部书籍',
 );
 const groupRows = computed(() => {
   const groups = new Map<string, Book[]>();
@@ -260,7 +296,10 @@ async function favorite(b: Book) {
 async function batchSubmit() {
   const patch: Partial<Book> = {};
   if (batchStatus.value !== ' ') patch.status = batchStatus.value;
-  if (batchCategory.value) patch.categoryIds = [batchCategory.value];
+  if (batchCategory.value) {
+    patch.categoryIds = [batchCategory.value];
+    patch.primaryCategoryId = batchCategory.value;
+  }
   if (batchTags.value) patch.tags = splitTerms(batchTags.value);
   await batchEdit([...selected.value], patch);
   batch.value = false;
@@ -423,6 +462,16 @@ function resize(e: PointerEvent, key: string) {
       </div>
     </div>
     <div v-if="showFilters" class="filter-bar">
+      <select v-model="categoryFilter" aria-label="按分类筛选">
+        <option value="">全部分类</option>
+        <option value="__uncategorized__">待分类</option>
+        <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
+      </select>
+      <select v-model="tag" aria-label="按标签筛选">
+        <option value="">全部标签</option>
+        <option value="__untagged__">无标签</option>
+        <option v-for="t in tagOptions" :key="t" :value="t">{{ t }}</option>
+      </select>
       <select v-model="status" aria-label="按阅读状态筛选">
         <option value="">全部阅读状态</option>
         <option v-for="(name, key) in readLabels" :key="key" :value="key">
@@ -442,14 +491,15 @@ function resize(e: PointerEvent, key: string) {
       ><select v-model.number="rating" aria-label="按评分筛选">
         <option :value="0">全部评分</option>
         <option v-for="n in 5" :key="n" :value="n">{{ n }} 星及以上</option></select
-      ><input v-model="tags" placeholder="筛选标签" aria-label="按标签筛选" /><button
+      ><button
         class="text-button"
         @click="
+          categoryFilter = '';
+          tag = '';
           status = '';
           format = '';
           language = '';
           rating = 0;
-          tags = '';
         "
       >
         重置

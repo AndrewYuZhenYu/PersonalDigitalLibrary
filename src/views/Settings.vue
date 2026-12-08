@@ -123,12 +123,14 @@ async function saveRules() {
             <option value="system">跟随系统</option>
           </select></label
         ><label
-          >字体大小<select v-model.number="ui.prefs.fontSize">
-            <option :value="13">13 px · 紧凑</option>
-            <option :value="14">14 px · 标准</option>
-            <option :value="16">16 px · 大字</option>
-            <option :value="18">18 px · 更大</option>
-          </select></label
+          >字体大小<input
+            v-model.number="ui.prefs.fontSize"
+            type="range"
+            min="12"
+            max="24"
+            step="0.1"
+            aria-label="字体大小"
+          /><span class="muted small">{{ Number(ui.prefs.fontSize).toFixed(1) }} px</span></label
         ><label
           >封面大小<input
             v-model.number="ui.prefs.coverSize"

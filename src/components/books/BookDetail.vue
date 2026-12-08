@@ -144,7 +144,11 @@ async function remove() {
   }
 }
 function resourceList(fileId: string) {
-  return store.locations.filter((l) => !l.deletedAt && l.fileId === fileId);
+  const locations = store.locations.filter((l) => !l.deletedAt && l.fileId === fileId);
+  return [
+    ...locations.filter((l) => l.type === 'remote'),
+    ...locations.filter((l) => l.type === 'local'),
+  ];
 }
 async function copy(value: string) {
   await navigator.clipboard.writeText(value);

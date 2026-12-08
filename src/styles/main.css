@@ -327,27 +327,8 @@ svg {
   margin-top: 8px;
   color: #b8c8cf;
 }
-.workspace-label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 29px 12px 24px;
-  font-size: 0.78rem;
-  color: #b4c6c9;
-}
-.workspace-label svg {
-  margin-left: auto;
-}
-.status-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: #95b9a5;
-  box-shadow: 0 0 0 3px #8daf9510;
-}
 .sidebar nav {
+  margin-top: 28px;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #5b6e78 transparent;
@@ -1098,7 +1079,6 @@ svg {
   padding: 0 6px;
 }
 .sidebar-collapsed .brand-copy,
-.sidebar-collapsed .workspace-label,
 .sidebar-collapsed .nav-link span,
 .sidebar-collapsed .nav-link small,
 .sidebar-collapsed .nav-section-label span,

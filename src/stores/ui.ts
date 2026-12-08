@@ -32,7 +32,7 @@ export const useUI = defineStore('ui', () => {
     if (['system', 'light', 'dark'].includes(String(value.theme)))
       prefs.theme = String(value.theme);
     for (const [key, min, max] of [
-      ['fontSize', 13, 18],
+      ['fontSize', 12, 24],
       ['coverSize', 140, 240],
       ['sidebar', 210, 350],
     ] as const)

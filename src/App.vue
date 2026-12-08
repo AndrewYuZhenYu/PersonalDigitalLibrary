@@ -114,9 +114,6 @@ onBeforeUnmount(() => {
           <strong>藏书室<span>PERSONAL LIBRARY</span></strong>
         </div></RouterLink
       >
-      <div class="workspace-label">
-        <span class="status-dot" />我的私人图书馆<Icon name="ChevronDown" :size="13" />
-      </div>
       <nav aria-label="主要导航">
         <RouterLink
           v-for="item in navigation"
